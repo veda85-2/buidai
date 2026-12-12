@@ -1,0 +1,253 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { getConfig } from '../config.js';
+import { answerFollowupQuestion, generateResearchReport } from '../evidenceEngine.js';
+import {
+  MEDICAL_SOURCES,
+  SUGGESTED_RESEARCH_QUESTIONS,
+  resolveSelectedSources,
+} from '../medicalSources.js';
+import { investigateSingleSource } from '../tinyfishClient.js';
+
+const router = Router();
+
+const researchRequestSchema = z.object({
+  query: z.string().trim().min(5, 'Please enter a specific medical research question (at least 5 characters).').max(1000),
+  sources: z.array(z.string()).min(1).max(4).optional(),
+});
+
+const followupRequestSchema = z.object({
+  question: z.string().trim().min(2).max(1000),
+  report: z.record(z.string(), z.unknown()),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string(),
+      }),
+    )
+    .optional(),
+  useLiveTinyFish: z.boolean().optional(),
+});
+
+router.get('/health', (_req, res) => {
+  const cfg = getConfig();
+  res.json({
+    ok: true,
+    tinyfishConfigured: Boolean(cfg.tinyfishApiKey),
+    tinyfishEndpoint: cfg.tinyfishApiUrl,
+    llmConfigured: Boolean(cfg.openaiApiKey || cfg.geminiApiKey),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+router.get('/sources', (_req, res) => {
+  res.json({
+    sources: Object.values(MEDICAL_SOURCES).map(({ id, name, shortName, domain, description }) => ({
+      id,
+      name,
+      shortName,
+      domain,
+      description,
+    })),
+    suggestedQuestions: SUGGESTED_RESEARCH_QUESTIONS,
+  });
+});
+
+function writeSse(res, eventName, payload) {
+  if (res.writableEnded) return;
+  res.write(`event: ${eventName}\n`);
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+async function executeResearchPipeline({ query, selectedSources, onProgress, signal }) {
+  const startedAt = new Date().toISOString();
+
+  // Run independent credible medical sources concurrently
+  const settled = await Promise.allSettled(
+    selectedSources.map((source) =>
+      investigateSingleSource(
+        {
+          query,
+          source,
+          onProgress,
+        },
+        signal,
+      ),
+    ),
+  );
+
+  const sourceResults = settled.map((item, idx) => {
+    if (item.status === 'fulfilled') return item.value;
+    const src = selectedSources[idx];
+    return {
+      sourceId: src.id,
+      sourceName: src.name,
+      status: 'failed',
+      runId: null,
+      streamingUrl: null,
+      targetUrl: src.buildFallbackUrl(query),
+      searchCandidates: [],
+      extractionNotes: null,
+      publications: [],
+      error: item.reason?.message || 'Unexpected error during source extraction.',
+    };
+  });
+
+  const succeededCount = sourceResults.filter((r) => r.status !== 'failed').length;
+  const failedCount = sourceResults.filter((r) => r.status === 'failed').length;
+
+  let overallStatus = 'success';
+  if (succeededCount === 0) {
+    overallStatus = 'error';
+  } else if (failedCount > 0 || sourceResults.some((r) => r.status === 'partial')) {
+    overallStatus = 'partial';
+  }
+
+  const report =
+    succeededCount > 0 ? await generateResearchReport({ query, sourceResults }) : null;
+
+  return {
+    id: `res_${Date.now()}`,
+    query,
+    startedAt,
+    completedAt: new Date().toISOString(),
+    status: overallStatus,
+    succeededCount,
+    failedCount,
+    sourceResults,
+    report,
+  };
+}
+
+router.post('/research/stream', async (req, res) => {
+  const cfg = getConfig();
+  if (!cfg.tinyfishApiKey) {
+    return res.status(503).json({
+      error: 'TINYFISH_API_KEY is not configured on the backend. Add it to your environment and restart the server.',
+    });
+  }
+
+  const parsed = researchRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid research request.',
+    });
+  }
+
+  const { query, sources } = parsed.data;
+  const selectedSources = resolveSelectedSources(sources);
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort(new Error('Client closed SSE stream'));
+    }
+  });
+
+  writeSse(res, 'session_started', {
+    query,
+    sources: selectedSources.map((s) => ({
+      id: s.id,
+      name: s.name,
+      shortName: s.shortName,
+      domain: s.domain,
+    })),
+    startedAt: new Date().toISOString(),
+  });
+
+  try {
+    const result = await executeResearchPipeline({
+      query,
+      selectedSources,
+      signal: abortController.signal,
+      onProgress: (progressEvent) => {
+        writeSse(res, 'source_progress', progressEvent);
+      },
+    });
+
+    if (result.status === 'error') {
+      writeSse(res, 'research_error', {
+        error: 'All selected medical sources failed to return extractable evidence.',
+        result,
+      });
+    } else {
+      writeSse(res, 'report_ready', result);
+    }
+  } catch (err) {
+    writeSse(res, 'research_error', {
+      error: err?.message || 'Unexpected backend failure during research.',
+    });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
+router.post('/research', async (req, res) => {
+  const cfg = getConfig();
+  if (!cfg.tinyfishApiKey) {
+    return res.status(503).json({
+      error: 'TINYFISH_API_KEY is not configured on the backend.',
+    });
+  }
+
+  const parsed = researchRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid research request.',
+    });
+  }
+
+  const { query, sources } = parsed.data;
+  const selectedSources = resolveSelectedSources(sources);
+
+  const abortController = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort(new Error('Client closed request'));
+    }
+  });
+
+  try {
+    const result = await executeResearchPipeline({
+      query,
+      selectedSources,
+      signal: abortController.signal,
+    });
+    if (result.status === 'error') {
+      return res.status(502).json(result);
+    }
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({
+      error: err?.message || 'Research pipeline failed.',
+    });
+  }
+});
+
+router.post('/research/followup', async (req, res) => {
+  const parsed = followupRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid follow-up question payload.',
+    });
+  }
+
+  try {
+    const response = await answerFollowupQuestion(parsed.data);
+    return res.json(response);
+  } catch (err) {
+    return res.status(500).json({
+      error: err?.message || 'Failed to answer follow-up question.',
+    });
+  }
+});
+
+export default router;
