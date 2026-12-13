@@ -9,6 +9,7 @@ import {
   Play,
   Sparkles,
   Square,
+  UserCheck,
 } from 'lucide-react';
 import ResearchResults from './ResearchResults';
 import WorkspaceSidebar from './WorkspaceSidebar';
@@ -101,23 +102,38 @@ function StatusBadge({ status }) {
   }
 }
 
-export default function ResearchWorkspace() {
+export default function ResearchWorkspace({
+  user,
+  onOpenAuth,
+  onOpenProfile,
+  onLogout,
+  onToggleBookmark,
+}) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeSection, setActiveSection] = useState('workspace');
   const [sourcesCatalog, setSourcesCatalog] = useState(DEFAULT_SOURCES);
   const [suggestedQuestions, setSuggestedQuestions] = useState(DEFAULT_SUGGESTIONS);
 
   const [query, setQuery] = useState('');
-  const [selectedSourceIds, setSelectedSourceIds] = useState(['pubmed', 'who', 'nih']);
+  const [selectedSourceIds, setSelectedSourceIds] = useState(
+    user?.profile?.preferredSources || ['pubmed', 'who', 'nih'],
+  );
 
-  const [runPhase, setRunPhase] = useState('idle'); // idle | loading | success | partial | error
+  const [runPhase, setRunPhase] = useState('idle');
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [sourceProgress, setSourceProgress] = useState({});
   const [activeRunData, setActiveRunData] = useState(null);
 
-  const [history, setHistory] = useState(() => loadResearchHistory());
+  const [history, setHistory] = useState(() => loadResearchHistory(user?.id));
   const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    setHistory(loadResearchHistory(user?.id));
+    if (user?.profile?.preferredSources?.length) {
+      setSelectedSourceIds(user.profile.preferredSources);
+    }
+  }, [user?.id, user?.profile?.preferredSources]);
 
   useEffect(() => {
     fetch('/api/sources')
@@ -243,7 +259,6 @@ export default function ResearchWorkspace() {
 
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = '';
-      let currentEvent = 'message';
       let receivedTerminal = false;
 
       const handleFrame = (rawFrame) => {
@@ -281,7 +296,7 @@ export default function ResearchWorkspace() {
               ? `Completed with partial failures (${parsed.succeededCount} succeeded, ${parsed.failedCount} failed). Findings below reflect retrieved sources.`
               : `Research complete across ${parsed.succeededCount} medical sources.`,
           );
-          const updatedHistory = saveResearchToHistory(parsed);
+          const updatedHistory = saveResearchToHistory(parsed, user?.id);
           setHistory(updatedHistory);
         } else if (eventName === 'research_error') {
           receivedTerminal = true;
@@ -291,7 +306,6 @@ export default function ResearchWorkspace() {
             setActiveRunData(parsed.result);
           }
         }
-        currentEvent = eventName;
       };
 
       while (true) {
@@ -329,29 +343,46 @@ export default function ResearchWorkspace() {
         history={history}
         activeRunId={activeRunData?.id}
         onLoadHistoryItem={handleLoadHistoryItem}
-        onClearHistory={() => setHistory(clearResearchHistory())}
+        onClearHistory={() => setHistory(clearResearchHistory(user?.id))}
+        user={user}
+        onOpenProfile={onOpenProfile}
+        onOpenAuth={onOpenAuth}
+        onLogout={onLogout}
       />
 
       <main className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10">
         <div className="mx-auto max-w-6xl space-y-6">
           {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 animate-fade-up">
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-[#0891B2]">
+              <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#0891B2]">
                 Autonomous Research Workbench
               </p>
               <h1 className="mt-1 font-display text-2xl font-bold text-[#073B60] sm:text-3xl">
                 Medical Evidence Investigation
               </h1>
             </div>
-            <div className="rounded-xl border border-[#073B60]/10 bg-white px-3.5 py-2 text-xs text-[#4B677D] shadow-sm">
-              Research synthesis only • Not for clinical diagnosis
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {user && !user.profileCompleted && (
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0891B2]/40 bg-[#0891B2]/10 px-3.5 py-2 text-xs font-semibold text-[#073B60] transition-colors hover:bg-[#0891B2]/20"
+                >
+                  <UserCheck className="h-3.5 w-3.5 text-[#0891B2]" />
+                  <span>Complete Your Researcher Profile</span>
+                </button>
+              )}
+              <div className="rounded-xl border border-[#073B60]/10 bg-white px-3.5 py-2 text-xs text-[#4B677D] shadow-sm">
+                Research synthesis only • Not for clinical diagnosis
+              </div>
             </div>
           </div>
 
           {/* History View Panel */}
           {activeSection === 'history' && (
-            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card">
+            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card animate-fade-in">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-[#073B60]">
                   Saved Research History (LocalStorage)
@@ -359,7 +390,7 @@ export default function ResearchWorkspace() {
                 {history.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setHistory(clearResearchHistory())}
+                    onClick={() => setHistory(clearResearchHistory(user?.id))}
                     className="text-xs font-semibold text-amber-700 hover:underline"
                   >
                     Clear All History
@@ -381,7 +412,7 @@ export default function ResearchWorkspace() {
                       className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] p-4 text-left transition-all hover:border-[#0891B2] hover:bg-white"
                     >
                       <p className="font-semibold text-[#073B60]">{item.query}</p>
-                      <p className="mt-1.5 text-xs text-[#4B677D]">
+                      <p className="mt-1.5 font-mono text-xs text-[#4B677D]">
                         {new Date(item.completedAt || item.startedAt).toLocaleString()} •{' '}
                         {item.report?.publications?.length || 0} publications extracted
                       </p>
@@ -395,7 +426,7 @@ export default function ResearchWorkspace() {
           {/* Query Input & Source Selection Composer */}
           <form
             onSubmit={handleStartResearch}
-            className="rounded-2xl border border-[#073B60]/15 bg-white p-6 shadow-card"
+            className="rounded-2xl border border-[#073B60]/15 bg-white p-6 shadow-card animate-fade-up"
           >
             <label
               htmlFor="research-query"
@@ -426,7 +457,7 @@ export default function ResearchWorkspace() {
                     type="button"
                     disabled={runPhase === 'loading'}
                     onClick={() => setQuery(suggestion)}
-                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] px-3 py-2 text-left text-xs text-[#102F46] transition-colors hover:border-[#0891B2]/50 hover:bg-white disabled:opacity-50"
+                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] px-3 py-2 text-left text-xs text-[#102F46] transition-all hover:border-[#0891B2]/50 hover:bg-white disabled:opacity-50"
                   >
                     {suggestion}
                   </button>
@@ -470,7 +501,7 @@ export default function ResearchWorkspace() {
                           }`}
                         />
                       </div>
-                      <span className="mt-1 text-[11px] font-medium text-[#0891B2]">
+                      <span className="mt-1 font-mono text-[11px] font-medium text-[#0891B2]">
                         {src.domain}
                       </span>
                       <p className="mt-1.5 line-clamp-2 text-[11px] text-[#4B677D]">
@@ -485,7 +516,7 @@ export default function ResearchWorkspace() {
             {/* Action Bar */}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#073B60]/10 pt-4">
               <p className="text-xs text-[#4B677D]">
-                Selected: <strong>{selectedSourceIds.length}</strong>{' '}
+                Selected: <strong className="font-mono">{selectedSourceIds.length}</strong>{' '}
                 {selectedSourceIds.length === 1 ? 'source' : 'sources'} • Powered by TinyFish
                 autonomous browser extraction
               </p>
@@ -503,7 +534,7 @@ export default function ResearchWorkspace() {
                 <button
                   type="submit"
                   disabled={runPhase === 'loading'}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#073B60] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#0891B2] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#073B60] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#0891B2] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {runPhase === 'loading' ? (
                     <>
@@ -523,7 +554,7 @@ export default function ResearchWorkspace() {
 
           {/* Status Banners: Loading / Success / Partial Failure / Error */}
           {runPhase === 'error' && errorMessage && (
-            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 animate-fade-in">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
               <div>
                 <p className="font-bold">Research Extraction Error</p>
@@ -533,7 +564,7 @@ export default function ResearchWorkspace() {
           )}
 
           {runPhase === 'partial' && (
-            <div className="flex items-start gap-3 rounded-2xl border border-[#D97706]/30 bg-[#D97706]/10 p-4 text-sm text-[#92400E]">
+            <div className="flex items-start gap-3 rounded-2xl border border-[#D97706]/30 bg-[#D97706]/10 p-4 text-sm text-[#92400E] animate-fade-in">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#D97706]" />
               <div>
                 <p className="font-bold">Partial Extraction Completed</p>
@@ -543,7 +574,7 @@ export default function ResearchWorkspace() {
           )}
 
           {runPhase === 'success' && statusMessage && (
-            <div className="flex items-start gap-3 rounded-2xl border border-[#15803D]/25 bg-[#15803D]/10 p-4 text-sm text-[#14532D]">
+            <div className="flex items-start gap-3 rounded-2xl border border-[#15803D]/25 bg-[#15803D]/10 p-4 text-sm text-[#14532D] animate-fade-in">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#15803D]" />
               <div>
                 <p className="font-bold">Live Evidence Extraction Complete</p>
@@ -554,7 +585,7 @@ export default function ResearchWorkspace() {
 
           {/* Real-Time Source Extraction Progress */}
           {Object.keys(sourceProgress).length > 0 && (
-            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card">
+            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card animate-fade-in">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-[#0891B2]" />
@@ -571,7 +602,7 @@ export default function ResearchWorkspace() {
                 {Object.values(sourceProgress).map((item) => (
                   <div
                     key={item.sourceId}
-                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] p-4"
+                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] p-4 transition-all"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-[#073B60]">{item.sourceName}</span>
@@ -584,7 +615,7 @@ export default function ResearchWorkspace() {
                           href={item.targetUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-[#0891B2] hover:underline"
+                          className="inline-flex items-center gap-1 font-mono font-medium text-[#0891B2] hover:underline"
                         >
                           <span className="max-w-[200px] truncate">{item.targetUrl}</span>
                           <ExternalLink className="h-3 w-3 shrink-0" />
@@ -611,7 +642,12 @@ export default function ResearchWorkspace() {
           {/* Page 3: Structured Research Results */}
           {activeRunData?.report && (
             <div id="results-anchor" className="pt-2">
-              <ResearchResults runData={activeRunData} />
+              <ResearchResults
+                runData={activeRunData}
+                user={user}
+                onToggleBookmark={onToggleBookmark}
+                onRequireAuth={() => onOpenAuth('login')}
+              />
             </div>
           )}
         </div>

@@ -1,9 +1,13 @@
-const HISTORY_KEY = 'mediscope_research_history_v1';
+const HISTORY_PREFIX = 'mediscope_research_history_v1';
 const MAX_ITEMS = 20;
 
-export function loadResearchHistory() {
+function getHistoryKey(userId) {
+  return userId ? `${HISTORY_PREFIX}_${userId}` : HISTORY_PREFIX;
+}
+
+export function loadResearchHistory(userId = null) {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
+    const raw = localStorage.getItem(getHistoryKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -12,21 +16,22 @@ export function loadResearchHistory() {
   }
 }
 
-export function saveResearchToHistory(runPayload) {
+export function saveResearchToHistory(runPayload, userId = null) {
   if (!runPayload || !runPayload.id || !runPayload.query) return [];
   try {
-    const existing = loadResearchHistory().filter((item) => item.id !== runPayload.id);
+    const key = getHistoryKey(userId);
+    const existing = loadResearchHistory(userId).filter((item) => item.id !== runPayload.id);
     const updated = [runPayload, ...existing].slice(0, MAX_ITEMS);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch {
-    return loadResearchHistory();
+    return loadResearchHistory(userId);
   }
 }
 
-export function clearResearchHistory() {
+export function clearResearchHistory(userId = null) {
   try {
-    localStorage.removeItem(HISTORY_KEY);
+    localStorage.removeItem(getHistoryKey(userId));
   } catch {
     // Ignore storage quota / privacy mode errors
   }
