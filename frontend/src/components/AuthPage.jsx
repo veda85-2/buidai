@@ -27,7 +27,13 @@ const ROLES = [
   'Pharmacologist / Biostatistician',
 ];
 
-export default function AuthPage({ initialMode = 'login', onAuthSuccess, onBackHome }) {
+export default function AuthPage({
+  initialMode = 'login',
+  bannerMessage = '',
+  hasPendingQuery = false,
+  onAuthSuccess,
+  onBackHome,
+}) {
   const [mode, setMode] = useState(initialMode);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -266,6 +272,30 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onBackH
                 : 'Access your researcher profile, saved studies, and research workspace.'}
             </p>
           </div>
+
+          {bannerMessage && (
+            <div className="mt-4 rounded-xl border border-[#0891B2]/35 bg-[#0891B2]/10 p-3.5 text-[14px] text-[#073B60] animate-fade-in">
+              <p className="font-medium">{bannerMessage}</p>
+              {hasPendingQuery && (
+                <p className="mt-1 text-[13px] text-[#4B677D]">
+                  Your research question has been saved and will open in your workspace after you
+                  sign in.
+                </p>
+              )}
+              {mode === 'signup' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setError('');
+                  }}
+                  className="mt-1.5 text-[13px] font-semibold text-[#0891B2] hover:underline"
+                >
+                  Already have an account? Log in instead
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Google Sign-Up / Sign-In */}
           <div className="mt-5">

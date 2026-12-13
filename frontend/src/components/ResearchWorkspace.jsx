@@ -11,7 +11,7 @@ import {
   Search,
   Square,
 } from 'lucide-react';
-import { apiFetch } from '../utils/api';
+import { authFetch } from '../utils/authStorage';
 import ResearchResults from './ResearchResults';
 import WorkspaceSidebar from './WorkspaceSidebar';
 import {
@@ -171,9 +171,13 @@ function StepProgressIndicator({ runPhase, sourceProgress }) {
 export default function ResearchWorkspace({
   user,
   initialSection = 'workspace',
+  initialQuery = '',
+  onClearInitialQuery,
   preloadedRun = null,
   onClearPreloadedRun,
-  onOpenAuth,
+  onRequireAuth,
+  onSessionExpired,
+  onUsageUpdated,
   onToggleBookmark,
 }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -201,6 +205,13 @@ export default function ResearchWorkspace({
   }, [initialSection]);
 
   useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery);
+      onClearInitialQuery?.();
+    }
+  }, [initialQuery]);
+
+  useEffect(() => {
     if (preloadedRun) {
       handleLoadHistoryItem(preloadedRun);
       onClearPreloadedRun?.();
@@ -215,8 +226,14 @@ export default function ResearchWorkspace({
   }, [user?.id, user?.profile?.preferredSources]);
 
   useEffect(() => {
-    apiFetch('/api/sources')
-      .then((res) => (res.ok ? res.json() : null))
+    authFetch('/api/sources')
+      .then((res) => {
+        if (res.status === 401) {
+          onSessionExpired?.(query);
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data) => {
         if (data?.sources?.length) setSourcesCatalog(data.sources);
         if (data?.suggestedQuestions?.length) setSuggestedQuestions(data.suggestedQuestions);
@@ -302,12 +319,19 @@ export default function ResearchWorkspace({
   };
 
   const streamResearchSources = async ({ targetQuery, sourceIds, signal }) => {
-    const response = await apiFetch('/api/research/stream', {
+    const response = await authFetch('/api/research/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: targetQuery, sources: sourceIds }),
       signal,
     });
+
+    if (response.status === 401) {
+      onSessionExpired?.(targetQuery);
+      const err = new Error('Session expired. Please log in to continue.');
+      err.isAuthError = true;
+      throw err;
+    }
 
     if (!response.ok) {
       const errBody = await response.json().catch(() => ({}));
@@ -331,7 +355,9 @@ export default function ResearchWorkspace({
       if (dataLines.length === 0) return;
       const parsed = JSON.parse(dataLines.join('\n'));
 
-      if (eventName === 'source_progress') {
+      if (eventName === 'session_started') {
+        if (parsed.usage) onUsageUpdated?.(parsed.usage);
+      } else if (eventName === 'source_progress') {
         setSourceProgress((prev) => ({
           ...prev,
           [parsed.sourceId]: {
@@ -340,8 +366,10 @@ export default function ResearchWorkspace({
           },
         }));
       } else if (eventName === 'report_ready') {
+        if (parsed.usage) onUsageUpdated?.(parsed.usage);
         terminalPayload = { ok: true, result: parsed };
       } else if (eventName === 'research_error') {
+        if (parsed.usage) onUsageUpdated?.(parsed.usage);
         terminalPayload = { ok: false, error: parsed.error, result: parsed.result || null };
       }
     };
@@ -364,6 +392,10 @@ export default function ResearchWorkspace({
   const handleStartResearch = async (e) => {
     e?.preventDefault();
     const trimmed = query.trim();
+    if (!user) {
+      onRequireAuth?.(trimmed);
+      return;
+    }
     if (trimmed.length < 5) {
       setErrorMessage('Please enter a medical research question (at least 5 characters).');
       return;
@@ -489,7 +521,7 @@ export default function ResearchWorkspace({
         return;
       }
 
-      const synthResp = await apiFetch('/api/research/synthesize', {
+      const synthResp = await authFetch('/api/research/synthesize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -498,6 +530,10 @@ export default function ResearchWorkspace({
         }),
         signal: controller.signal,
       });
+      if (synthResp.status === 401) {
+        onSessionExpired?.(targetQuery);
+        return;
+      }
       const combinedRun = await synthResp.json();
       if (!synthResp.ok) {
         throw new Error(combinedRun?.error || 'Failed to synthesize combined results.');
@@ -554,9 +590,17 @@ export default function ResearchWorkspace({
                 Ask a biomedical research question and compare evidence across credible sources.
               </p>
             </div>
-            <span className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-[#4B677D]">
-              Research tool only • Not for clinical diagnosis
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {user?.usage && (
+                <span className="rounded-xl border border-[#0891B2]/30 bg-[#0891B2]/5 px-3.5 py-2 text-[13px] font-medium text-[#073B60]">
+                  {user.usage.remainingResearchRuns} / {user.usage.dailyResearchLimit} daily runs
+                  remaining
+                </span>
+              )}
+              <span className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-[#4B677D]">
+                Research tool only • Not for clinical diagnosis
+              </span>
+            </div>
           </div>
 
           {/* Mobile Section Bar */}
@@ -913,7 +957,9 @@ export default function ResearchWorkspace({
                 runData={activeRunData}
                 user={user}
                 onToggleBookmark={onToggleBookmark}
-                onRequireAuth={() => onOpenAuth('login')}
+                onRequireAuth={() => onRequireAuth?.(query)}
+                onSessionExpired={() => onSessionExpired?.(query)}
+                onUsageUpdated={onUsageUpdated}
               />
             </div>
           )}

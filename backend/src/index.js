@@ -7,6 +7,9 @@ import researchRouter from './routes/research.js';
 const config = getConfig();
 const app = express();
 
+// Trust first proxy hop (e.g. Render) so IP rate limiting uses real client IP
+app.set('trust proxy', 1);
+
 const LOCAL_DEV_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',

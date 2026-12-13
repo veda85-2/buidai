@@ -100,7 +100,9 @@ VITE_GOOGLE_CLIENT_ID=
 - **Environment Variables:**
   - `TINYFISH_API_KEY=<your_key>`
   - `AUTH_SECRET=<strong_random_secret>`
-  - `ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app` (comma-separated if using multiple origins)
+  - `ALLOWED_ORIGINS=https://buidai-theta.vercel.app` (comma-separated if adding additional origins)
+  - `DAILY_RESEARCH_LIMIT=15` (per-user daily live TinyFish investigation cap)
+  - `DAILY_FOLLOWUP_LIMIT=40` (per-user daily copilot query cap)
   - Optional: `GOOGLE_CLIENT_ID`, `TINYFISH_API_URL`
 
 ### Frontend (Vercel)

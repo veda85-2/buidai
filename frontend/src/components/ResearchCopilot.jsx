@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { apiFetch } from '../utils/api';
+import { authFetch } from '../utils/authStorage';
 import {
   Bot,
   ExternalLink,
@@ -16,7 +16,7 @@ const QUICK_PROMPTS = [
   'What are the key limitations and evidence gaps reported in these sources?',
 ];
 
-export default function ResearchCopilot({ query, report }) {
+export default function ResearchCopilot({ query, report, onSessionExpired, onUsageUpdated }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [useLiveTinyFish, setUseLiveTinyFish] = useState(false);
@@ -35,7 +35,7 @@ export default function ResearchCopilot({ query, report }) {
     setLoading(true);
 
     try {
-      const response = await apiFetch('/api/research/followup', {
+      const response = await authFetch('/api/research/followup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -46,9 +46,18 @@ export default function ResearchCopilot({ query, report }) {
         }),
       });
 
+      if (response.status === 401) {
+        onSessionExpired?.();
+        return;
+      }
+
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data?.error || 'Failed to generate follow-up response.');
+      }
+
+      if (data.usage) {
+        onUsageUpdated?.(data.usage);
       }
 
       setMessages((prev) => [

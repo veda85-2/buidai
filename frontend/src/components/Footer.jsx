@@ -1,6 +1,6 @@
 import { Microscope, ShieldCheck } from 'lucide-react';
 
-export default function Footer({ onNavigate, onOpenHistory }) {
+export default function Footer({ onNavigate, onOpenWorkspace, onOpenHistory }) {
   return (
     <footer className="border-t border-slate-200 bg-[#073B60] text-white">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -35,7 +35,7 @@ export default function Footer({ onNavigate, onOpenHistory }) {
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate('workspace')}
+                  onClick={onOpenWorkspace}
                   className="transition-colors hover:text-cyan-300"
                 >
                   Research Workspace

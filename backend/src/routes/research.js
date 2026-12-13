@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import {
+  checkAndConsumeFollowupQuota,
+  checkAndConsumeResearchQuota,
+} from '../authStore.js';
 import { getConfig } from '../config.js';
 import { answerFollowupQuestion, generateResearchReport } from '../evidenceEngine.js';
 import {
@@ -7,9 +11,28 @@ import {
   SUGGESTED_RESEARCH_QUESTIONS,
   resolveSelectedSources,
 } from '../medicalSources.js';
+import { acquireUserConcurrency, createUserRateLimiter } from '../rateLimiter.js';
 import { investigateSingleSource } from '../tinyfishClient.js';
+import { requireAuth } from './auth.js';
 
 const router = Router();
+const cfg = getConfig();
+
+const researchBurstLimiter = createUserRateLimiter({
+  bucketName: 'research',
+  windowMs: 2 * 60 * 1000,
+  maxRequests: cfg.rateLimitMaxResearch,
+  message:
+    'Too many research requests in a short period. Please wait a moment before starting another investigation.',
+});
+
+const followupBurstLimiter = createUserRateLimiter({
+  bucketName: 'followup',
+  windowMs: 5 * 60 * 1000,
+  maxRequests: cfg.rateLimitMaxFollowup,
+  message:
+    'Too many follow-up requests in a short period. Please wait briefly before asking another question.',
+});
 
 const researchRequestSchema = z.object({
   query: z.string().trim().min(5, 'Please enter a specific medical research question (at least 5 characters).').max(1000),
@@ -46,7 +69,7 @@ router.get('/health', (_req, res) => {
   });
 });
 
-router.get('/sources', (_req, res) => {
+router.get('/sources', requireAuth, (_req, res) => {
   res.json({
     sources: Object.values(MEDICAL_SOURCES).map(({ id, name, shortName, domain, description }) => ({
       id,
@@ -125,7 +148,7 @@ async function executeResearchPipeline({ query, selectedSources, onProgress, sig
   };
 }
 
-router.post('/research/stream', async (req, res) => {
+router.post('/research/stream', requireAuth, researchBurstLimiter, async (req, res) => {
   const cfg = getConfig();
   if (!cfg.tinyfishApiKey) {
     return res.status(503).json({
@@ -140,6 +163,25 @@ router.post('/research/stream', async (req, res) => {
     });
   }
 
+  const releaseConcurrency = acquireUserConcurrency(
+    req.user.id,
+    cfg.maxConcurrentResearchPerUser,
+  );
+  if (!releaseConcurrency) {
+    return res.status(429).json({
+      error: `You already have ${cfg.maxConcurrentResearchPerUser} active research streams running. Please wait for one to finish or cancel it first.`,
+    });
+  }
+
+  const quota = checkAndConsumeResearchQuota(req.user.id);
+  if (!quota.allowed) {
+    releaseConcurrency();
+    return res.status(quota.status || 429).json({
+      error: quota.error,
+      usage: quota.usage,
+    });
+  }
+
   const { query, sources } = parsed.data;
   const selectedSources = resolveSelectedSources(sources);
 
@@ -150,6 +192,7 @@ router.post('/research/stream', async (req, res) => {
 
   const abortController = new AbortController();
   res.on('close', () => {
+    releaseConcurrency();
     if (!res.writableEnded) {
       abortController.abort(new Error('Client closed SSE stream'));
     }
@@ -163,6 +206,7 @@ router.post('/research/stream', async (req, res) => {
       shortName: s.shortName,
       domain: s.domain,
     })),
+    usage: quota.usage,
     startedAt: new Date().toISOString(),
   });
 
@@ -180,22 +224,28 @@ router.post('/research/stream', async (req, res) => {
       writeSse(res, 'research_error', {
         error: 'All selected medical sources failed to return extractable evidence.',
         result,
+        usage: quota.usage,
       });
     } else {
-      writeSse(res, 'report_ready', result);
+      writeSse(res, 'report_ready', {
+        ...result,
+        usage: quota.usage,
+      });
     }
   } catch (err) {
     writeSse(res, 'research_error', {
       error: err?.message || 'Unexpected backend failure during research.',
+      usage: quota.usage,
     });
   } finally {
+    releaseConcurrency();
     if (!res.writableEnded) {
       res.end();
     }
   }
 });
 
-router.post('/research', async (req, res) => {
+router.post('/research', requireAuth, researchBurstLimiter, async (req, res) => {
   const cfg = getConfig();
   if (!cfg.tinyfishApiKey) {
     return res.status(503).json({
@@ -210,11 +260,31 @@ router.post('/research', async (req, res) => {
     });
   }
 
+  const releaseConcurrency = acquireUserConcurrency(
+    req.user.id,
+    cfg.maxConcurrentResearchPerUser,
+  );
+  if (!releaseConcurrency) {
+    return res.status(429).json({
+      error: `You already have ${cfg.maxConcurrentResearchPerUser} active research runs in progress.`,
+    });
+  }
+
+  const quota = checkAndConsumeResearchQuota(req.user.id);
+  if (!quota.allowed) {
+    releaseConcurrency();
+    return res.status(quota.status || 429).json({
+      error: quota.error,
+      usage: quota.usage,
+    });
+  }
+
   const { query, sources } = parsed.data;
   const selectedSources = resolveSelectedSources(sources);
 
   const abortController = new AbortController();
   res.on('close', () => {
+    releaseConcurrency();
     if (!res.writableEnded) {
       abortController.abort(new Error('Client closed request'));
     }
@@ -227,17 +297,19 @@ router.post('/research', async (req, res) => {
       signal: abortController.signal,
     });
     if (result.status === 'error') {
-      return res.status(502).json(result);
+      return res.status(502).json({ ...result, usage: quota.usage });
     }
-    return res.json(result);
+    return res.json({ ...result, usage: quota.usage });
   } catch (err) {
     return res.status(500).json({
       error: err?.message || 'Research pipeline failed.',
     });
+  } finally {
+    releaseConcurrency();
   }
 });
 
-router.post('/research/synthesize', async (req, res) => {
+router.post('/research/synthesize', requireAuth, followupBurstLimiter, async (req, res) => {
   const parsed = synthesizeRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -277,7 +349,7 @@ router.post('/research/synthesize', async (req, res) => {
   }
 });
 
-router.post('/research/followup', async (req, res) => {
+router.post('/research/followup', requireAuth, followupBurstLimiter, async (req, res) => {
   const parsed = followupRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -285,9 +357,17 @@ router.post('/research/followup', async (req, res) => {
     });
   }
 
+  const quota = checkAndConsumeFollowupQuota(req.user.id);
+  if (!quota.allowed) {
+    return res.status(quota.status || 429).json({
+      error: quota.error,
+      usage: quota.usage,
+    });
+  }
+
   try {
     const response = await answerFollowupQuestion(parsed.data);
-    return res.json(response);
+    return res.json({ ...response, usage: quota.usage });
   } catch (err) {
     return res.status(500).json({
       error: err?.message || 'Failed to answer follow-up question.',

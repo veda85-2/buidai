@@ -98,6 +98,44 @@ export function verifySessionToken(token) {
   }
 }
 
+function todayUtcDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function normalizeUsageRecord(rawUsage) {
+  const today = todayUtcDate();
+  const totalResearchRuns = Number(rawUsage?.totalResearchRuns) || 0;
+  if (!rawUsage || rawUsage.date !== today) {
+    return {
+      date: today,
+      researchRuns: 0,
+      followupQueries: 0,
+      totalResearchRuns,
+    };
+  }
+  return {
+    date: today,
+    researchRuns: Number(rawUsage.researchRuns) || 0,
+    followupQueries: Number(rawUsage.followupQueries) || 0,
+    totalResearchRuns,
+  };
+}
+
+export function buildUsageSummary(user) {
+  const cfg = getConfig();
+  const normalized = normalizeUsageRecord(user?.usage);
+  return {
+    date: normalized.date,
+    researchRuns: normalized.researchRuns,
+    dailyResearchLimit: cfg.dailyResearchLimit,
+    remainingResearchRuns: Math.max(0, cfg.dailyResearchLimit - normalized.researchRuns),
+    followupQueries: normalized.followupQueries,
+    dailyFollowupLimit: cfg.dailyFollowupLimit,
+    remainingFollowupQueries: Math.max(0, cfg.dailyFollowupLimit - normalized.followupQueries),
+    totalResearchRuns: normalized.totalResearchRuns,
+  };
+}
+
 export function sanitizeUser(user) {
   if (!user) return null;
   return {
@@ -118,6 +156,7 @@ export function sanitizeUser(user) {
         : ['pubmed', 'who', 'nih'],
     },
     bookmarks: Array.isArray(user.bookmarks) ? user.bookmarks : [],
+    usage: buildUsageSummary(user),
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };
@@ -280,4 +319,75 @@ export function toggleUserBookmark(userId, publication) {
   };
   writeUsers(users);
   return { bookmarks: nextBookmarks, bookmarked };
+}
+
+export function checkAndConsumeResearchQuota(userId) {
+  const cfg = getConfig();
+  const users = readUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx === -1) {
+    return { allowed: false, status: 401, error: 'Authenticated user not found.' };
+  }
+
+  const current = users[idx];
+  const usage = normalizeUsageRecord(current.usage);
+  if (usage.researchRuns >= cfg.dailyResearchLimit) {
+    return {
+      allowed: false,
+      status: 429,
+      error: `Daily research limit reached (${cfg.dailyResearchLimit} live investigations per day). Please try again tomorrow.`,
+      usage: buildUsageSummary({ ...current, usage }),
+    };
+  }
+
+  const nextUsage = {
+    ...usage,
+    researchRuns: usage.researchRuns + 1,
+    totalResearchRuns: usage.totalResearchRuns + 1,
+  };
+  users[idx] = {
+    ...current,
+    usage: nextUsage,
+    updatedAt: new Date().toISOString(),
+  };
+  writeUsers(users);
+  return {
+    allowed: true,
+    usage: buildUsageSummary(users[idx]),
+  };
+}
+
+export function checkAndConsumeFollowupQuota(userId) {
+  const cfg = getConfig();
+  const users = readUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx === -1) {
+    return { allowed: false, status: 401, error: 'Authenticated user not found.' };
+  }
+
+  const current = users[idx];
+  const usage = normalizeUsageRecord(current.usage);
+  if (usage.followupQueries >= cfg.dailyFollowupLimit) {
+    return {
+      allowed: false,
+      status: 429,
+      error: `Daily follow-up copilot limit reached (${cfg.dailyFollowupLimit} queries per day). Please try again tomorrow.`,
+      usage: buildUsageSummary({ ...current, usage }),
+    };
+  }
+
+  const nextUsage = {
+    ...usage,
+    followupQueries: usage.followupQueries + 1,
+  };
+  users[idx] = {
+    ...current,
+    usage: nextUsage,
+    updatedAt: new Date().toISOString(),
+  };
+  writeUsers(users);
+  return {
+    allowed: true,
+    usage: buildUsageSummary(users[idx]),
+  };
 }

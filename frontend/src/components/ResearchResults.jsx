@@ -49,6 +49,8 @@ export default function ResearchResults({
   user,
   onToggleBookmark,
   onRequireAuth,
+  onSessionExpired,
+  onUsageUpdated,
 }) {
   const [stanceFilter, setStanceFilter] = useState('all');
   const [copiedIdx, setCopiedIdx] = useState(null);
@@ -509,7 +511,12 @@ export default function ResearchResults({
       </section>
 
       {/* 9. Contextual Research Copilot */}
-      <ResearchCopilot query={query} report={report} />
+      <ResearchCopilot
+        query={query}
+        report={report}
+        onSessionExpired={onSessionExpired}
+        onUsageUpdated={onUsageUpdated}
+      />
     </div>
   );
 }

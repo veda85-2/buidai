@@ -13,8 +13,16 @@ import {
   verifySessionToken,
 } from '../authStore.js';
 import { getConfig } from '../config.js';
+import { createIpRateLimiter } from '../rateLimiter.js';
 
 const router = Router();
+
+const authAttemptLimiter = createIpRateLimiter({
+  bucketName: 'auth',
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 25,
+  message: 'Too many authentication attempts. Please wait a few minutes before retrying.',
+});
 
 const signupSchema = z.object({
   fullName: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(100),
@@ -82,7 +90,7 @@ router.get('/config', (_req, res) => {
   });
 });
 
-router.post('/signup', (req, res) => {
+router.post('/signup', authAttemptLimiter, (req, res) => {
   const parsed = signupSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid signup input.' });
@@ -108,7 +116,7 @@ router.post('/signup', (req, res) => {
   }
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', authAttemptLimiter, (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login input.' });
@@ -132,7 +140,7 @@ router.post('/login', (req, res) => {
   return res.json({ token, user: sanitizeUser(user) });
 });
 
-router.post('/google', async (req, res) => {
+router.post('/google', authAttemptLimiter, async (req, res) => {
   const cfg = getConfig();
   if (!cfg.googleClientId) {
     return res.status(503).json({

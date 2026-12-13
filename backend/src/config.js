@@ -77,5 +77,13 @@ export function getConfig() {
     googleClientId,
     allowedOrigins: parseAllowedOrigins(),
     authSecret: resolveAuthSecret(),
+    dailyResearchLimit: Math.max(1, Number(process.env.DAILY_RESEARCH_LIMIT) || 15),
+    dailyFollowupLimit: Math.max(1, Number(process.env.DAILY_FOLLOWUP_LIMIT) || 40),
+    rateLimitMaxResearch: Math.max(1, Number(process.env.RATE_LIMIT_MAX_RESEARCH) || 3),
+    rateLimitMaxFollowup: Math.max(1, Number(process.env.RATE_LIMIT_MAX_FOLLOWUP) || 15),
+    maxConcurrentResearchPerUser: Math.max(
+      1,
+      Number(process.env.MAX_CONCURRENT_RESEARCH_PER_USER) || 2,
+    ),
   };
 }
