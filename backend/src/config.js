@@ -43,6 +43,21 @@ function resolveAuthSecret() {
   }
 }
 
+function parseAllowedOrigins() {
+  const raw = [process.env.ALLOWED_ORIGINS || '', process.env.FRONTEND_URL || '']
+    .filter(Boolean)
+    .join(',');
+
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map((item) => item.trim().replace(/\/+$/, ''))
+        .filter(Boolean),
+    ),
+  );
+}
+
 export function getConfig() {
   const rawApiUrl = process.env.TINYFISH_API_URL?.trim() || '';
   const tinyfishApiKey = process.env.TINYFISH_API_KEY?.trim() || '';
@@ -53,12 +68,14 @@ export function getConfig() {
 
   return {
     port: Number(process.env.PORT) || 3001,
+    isProduction: process.env.NODE_ENV === 'production',
     tinyfishApiKey,
     tinyfishApiUrl: rawApiUrl || DEFAULT_TINYFISH_AGENT_URL,
     hasCustomTinyfishUrl: Boolean(rawApiUrl),
     openaiApiKey,
     geminiApiKey,
     googleClientId,
+    allowedOrigins: parseAllowedOrigins(),
     authSecret: resolveAuthSecret(),
   };
 }

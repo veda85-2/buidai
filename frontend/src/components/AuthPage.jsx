@@ -15,6 +15,7 @@ import {
   Stethoscope,
   User,
 } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 import { setAuthToken } from '../utils/authStorage';
 
 const ROLES = [
@@ -50,20 +51,23 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onBackH
 
   useEffect(() => {
     const envClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || null;
-    fetch('/api/auth/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const resolvedId = data?.googleClientId || envClientId;
-        setGoogleConfig({
-          googleEnabled: Boolean(resolvedId),
-          googleClientId: resolvedId,
+    fetchConfigAndInit();
+    function fetchConfigAndInit() {
+      apiFetch('/api/auth/config')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const resolvedId = data?.googleClientId || envClientId;
+          setGoogleConfig({
+            googleEnabled: Boolean(resolvedId),
+            googleClientId: resolvedId,
+          });
+        })
+        .catch(() => {
+          if (envClientId) {
+            setGoogleConfig({ googleEnabled: true, googleClientId: envClientId });
+          }
         });
-      })
-      .catch(() => {
-        if (envClientId) {
-          setGoogleConfig({ googleEnabled: true, googleClientId: envClientId });
-        }
-      });
+    }
   }, []);
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onBackH
           setLoading(true);
           setError('');
           try {
-            const resp = await fetch('/api/auth/google', {
+            const resp = await apiFetch('/api/auth/google', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ credential: response.credential }),
@@ -137,7 +141,7 @@ export default function AuthPage({ initialMode = 'login', onAuthSuccess, onBackH
           ? { fullName, email, password, role, institution, specialty }
           : { email, password };
 
-      const resp = await fetch(endpoint, {
+      const resp = await apiFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

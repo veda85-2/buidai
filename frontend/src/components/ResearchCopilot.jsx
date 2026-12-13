@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch } from '../utils/api';
 import {
   Bot,
   ExternalLink,
@@ -34,7 +35,7 @@ export default function ResearchCopilot({ query, report }) {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/research/followup', {
+      const response = await apiFetch('/api/research/followup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

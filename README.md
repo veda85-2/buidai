@@ -48,6 +48,7 @@ An autonomous medical research platform for researchers, medical students, and h
     ├── vite.config.js           # Proxies /api -> http://localhost:3001
     └── src/
         ├── App.jsx
+        ├── utils/api.js
         ├── utils/authStorage.js
         ├── utils/historyStorage.js
         ├── utils/reportExport.js
@@ -75,14 +76,41 @@ TINYFISH_API_KEY=your_tinyfish_api_key_here
 TINYFISH_API_URL=
 PORT=3001
 AUTH_SECRET=
+ALLOWED_ORIGINS=http://localhost:5173
 GOOGLE_CLIENT_ID=
+VITE_API_URL=
 VITE_GOOGLE_CLIENT_ID=
 ```
 
 * `TINYFISH_API_KEY` is required on the backend and is **never** exposed to the frontend.
 * `TINYFISH_API_URL` is optional (defaults to `https://agent.tinyfish.ai` for automation and `https://api.search.tinyfish.ai` / `https://api.fetch.tinyfish.ai` for search/fetch).
+* `ALLOWED_ORIGINS` is a comma-separated list of allowed frontend origins on the backend (e.g., `https://your-app.vercel.app,http://localhost:5173`).
+* `VITE_API_URL` is left empty in local development (so Vite proxies `/api` to `http://localhost:3001`) and set to your deployed backend URL (e.g., `https://buidai.onrender.com`) on Vercel.
 * `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` are optional; configure an OAuth 2.0 Web Client ID from Google Cloud Console to activate live Google Sign-Up / Sign-In.
 * Optional: set `OPENAI_API_KEY` or `GEMINI_API_KEY` in `.env` if you want LLM-enhanced prose synthesis on top of the strictly grounded evidence engine.
+
+---
+
+## Deployment (Render Backend + Vercel Frontend)
+
+### Backend (Render)
+- **Root Directory:** `backend`
+- **Build Command:** `npm install`
+- **Start Command:** `npm start`
+- **Environment Variables:**
+  - `TINYFISH_API_KEY=<your_key>`
+  - `AUTH_SECRET=<strong_random_secret>`
+  - `ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app` (comma-separated if using multiple origins)
+  - Optional: `GOOGLE_CLIENT_ID`, `TINYFISH_API_URL`
+
+### Frontend (Vercel)
+- **Framework Preset:** `Vite`
+- **Root Directory:** `frontend` (or repo root `.`; both `frontend/vercel.json` and root `vercel.json` include SPA rewrites)
+- **Build Command:** `npm run build` (when Root Directory is `frontend`)
+- **Output Directory:** `dist` (when Root Directory is `frontend`)
+- **Environment Variables:**
+  - `VITE_API_URL=https://buidai.onrender.com`
+  - Optional: `VITE_GOOGLE_CLIENT_ID`
 
 ---
 

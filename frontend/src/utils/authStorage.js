@@ -1,3 +1,5 @@
+import { apiFetch } from './api';
+
 const TOKEN_KEY = 'mediscope_auth_token_v1';
 
 export function getAuthToken() {
@@ -30,5 +32,5 @@ export async function authFetch(url, options = {}) {
     ...(options.headers || {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
-  return fetch(url, { ...options, headers });
+  return apiFetch(url, { ...options, headers });
 }

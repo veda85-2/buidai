@@ -11,6 +11,7 @@ import {
   Search,
   Square,
 } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 import ResearchResults from './ResearchResults';
 import WorkspaceSidebar from './WorkspaceSidebar';
 import {
@@ -214,7 +215,7 @@ export default function ResearchWorkspace({
   }, [user?.id, user?.profile?.preferredSources]);
 
   useEffect(() => {
-    fetch('/api/sources')
+    apiFetch('/api/sources')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.sources?.length) setSourcesCatalog(data.sources);
@@ -301,7 +302,7 @@ export default function ResearchWorkspace({
   };
 
   const streamResearchSources = async ({ targetQuery, sourceIds, signal }) => {
-    const response = await fetch('/api/research/stream', {
+    const response = await apiFetch('/api/research/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: targetQuery, sources: sourceIds }),
@@ -488,7 +489,7 @@ export default function ResearchWorkspace({
         return;
       }
 
-      const synthResp = await fetch('/api/research/synthesize', {
+      const synthResp = await apiFetch('/api/research/synthesize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
