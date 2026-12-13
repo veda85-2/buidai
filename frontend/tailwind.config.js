@@ -9,9 +9,9 @@ export default {
           dark: '#04263F',
           light: '#0E5280',
         },
-        cyan: {
+        teal: {
           brand: '#0891B2',
-          light: '#06B6D4',
+          accent: '#0D9488',
         },
         surface: {
           bg: '#F5F8FC',
@@ -25,42 +25,27 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
-        display: ['"Space Grotesk"', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        display: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       boxShadow: {
-        card: '0 4px 20px -2px rgba(7, 59, 96, 0.06), 0 2px 6px -1px rgba(7, 59, 96, 0.04)',
-        'card-hover': '0 14px 32px -4px rgba(7, 59, 96, 0.14), 0 4px 12px -2px rgba(8, 145, 178, 0.12)',
+        card: '0 2px 12px -2px rgba(7, 59, 96, 0.06), 0 1px 3px 0 rgba(7, 59, 96, 0.04)',
+        'card-hover': '0 10px 24px -4px rgba(7, 59, 96, 0.10), 0 4px 8px -2px rgba(8, 145, 178, 0.08)',
       },
       keyframes: {
         fadeInUp: {
-          '0%': { opacity: '0', transform: 'translateY(14px)' },
+          '0%': { opacity: '0', transform: 'translateY(12px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
         fadeIn: {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
-        slideInRight: {
-          '0%': { opacity: '0', transform: 'translateX(16px)' },
-          '100%': { opacity: '1', transform: 'translateX(0)' },
-        },
-        floatSlow: {
-          '0%, 100%': { transform: 'translateY(0px)' },
-          '50%': { transform: 'translateY(-6px)' },
-        },
-        pulseGlow: {
-          '0%, 100%': { boxShadow: '0 0 0 0 rgba(8, 145, 178, 0.25)' },
-          '50%': { boxShadow: '0 0 0 8px rgba(8, 145, 178, 0)' },
-        },
       },
       animation: {
-        'fade-up': 'fadeInUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both',
-        'fade-in': 'fadeIn 0.35s ease-out both',
-        'slide-right': 'slideInRight 0.4s cubic-bezier(0.16, 1, 0.3, 1) both',
-        'float-slow': 'floatSlow 5s ease-in-out infinite',
-        'pulse-glow': 'pulseGlow 2.4s ease-in-out infinite',
+        'fade-up': 'fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both',
+        'fade-in': 'fadeIn 0.3s ease-out both',
       },
     },
   },

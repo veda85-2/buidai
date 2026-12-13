@@ -30,6 +30,11 @@ const followupRequestSchema = z.object({
   useLiveTinyFish: z.boolean().optional(),
 });
 
+const synthesizeRequestSchema = z.object({
+  query: z.string().trim().min(5).max(1000),
+  sourceResults: z.array(z.record(z.string(), z.unknown())).min(1),
+});
+
 router.get('/health', (_req, res) => {
   const cfg = getConfig();
   res.json({
@@ -228,6 +233,46 @@ router.post('/research', async (req, res) => {
   } catch (err) {
     return res.status(500).json({
       error: err?.message || 'Research pipeline failed.',
+    });
+  }
+});
+
+router.post('/research/synthesize', async (req, res) => {
+  const parsed = synthesizeRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: parsed.error.issues[0]?.message || 'Invalid synthesis payload.',
+    });
+  }
+
+  const { query, sourceResults } = parsed.data;
+  const succeededCount = sourceResults.filter((r) => r.status !== 'failed').length;
+  const failedCount = sourceResults.filter((r) => r.status === 'failed').length;
+
+  let overallStatus = 'success';
+  if (succeededCount === 0) {
+    overallStatus = 'error';
+  } else if (failedCount > 0 || sourceResults.some((r) => r.status === 'partial')) {
+    overallStatus = 'partial';
+  }
+
+  try {
+    const report =
+      succeededCount > 0 ? await generateResearchReport({ query, sourceResults }) : null;
+    return res.json({
+      id: `res_${Date.now()}`,
+      query,
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      status: overallStatus,
+      succeededCount,
+      failedCount,
+      sourceResults,
+      report,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: err?.message || 'Failed to synthesize combined research report.',
     });
   }
 });

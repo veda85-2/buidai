@@ -3,15 +3,17 @@ import AuthPage from './components/AuthPage';
 import Footer from './components/Footer';
 import LandingPage from './components/LandingPage';
 import Navbar from './components/Navbar';
-import ProfileModal from './components/ProfileModal';
+import ProfilePage from './components/ProfilePage';
 import ResearchWorkspace from './components/ResearchWorkspace';
 import { authFetch, clearAuthToken, getAuthToken } from './utils/authStorage';
 
 export default function App() {
-  const [activePage, setActivePage] = useState('landing'); // 'landing' | 'workspace' | 'auth'
+  const [activePage, setActivePage] = useState('landing'); // 'landing' | 'workspace' | 'auth' | 'profile'
+  const [workspaceSection, setWorkspaceSection] = useState('workspace'); // 'workspace' | 'history'
+  const [profileTab, setProfileTab] = useState('overview'); // 'overview' | 'bookmarks' | 'history' | 'settings'
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
   const [user, setUser] = useState(null);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [preloadedRun, setPreloadedRun] = useState(null);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -31,7 +33,27 @@ export default function App() {
   }, []);
 
   const navigateTo = (page) => {
+    if (page === 'workspace') {
+      setWorkspaceSection('workspace');
+    }
     setActivePage(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenHistory = () => {
+    setWorkspaceSection('history');
+    setActivePage('workspace');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenProfileTab = (tab = 'overview') => {
+    if (!user) {
+      setAuthMode('login');
+      setActivePage('auth');
+      return;
+    }
+    setProfileTab(tab);
+    setActivePage('profile');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -42,9 +64,11 @@ export default function App() {
 
   const handleAuthSuccess = (authenticatedUser) => {
     setUser(authenticatedUser);
-    navigateTo('workspace');
     if (!authenticatedUser.profileCompleted) {
-      setProfileOpen(true);
+      setProfileTab('overview');
+      navigateTo('profile');
+    } else {
+      navigateTo('workspace');
     }
   };
 
@@ -56,7 +80,6 @@ export default function App() {
     }
     clearAuthToken();
     setUser(null);
-    setProfileOpen(false);
     navigateTo('landing');
   };
 
@@ -79,24 +102,32 @@ export default function App() {
     }
   };
 
+  const handleOpenRunInWorkspace = (run) => {
+    setPreloadedRun(run);
+    setWorkspaceSection('workspace');
+    setActivePage('workspace');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navbarActiveKey =
+    activePage === 'profile' && profileTab === 'history' ? 'profile-history' : activePage;
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F5F8FC] text-[#102F46]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#F5F8FC] text-[#102F46]">
       <Navbar
-        activePage={activePage}
+        activePage={navbarActiveKey}
+        activeWorkspaceSection={workspaceSection}
         onNavigate={navigateTo}
+        onOpenHistory={handleOpenHistory}
+        onOpenProfileTab={handleOpenProfileTab}
         user={user}
         onOpenAuth={handleOpenAuth}
-        onOpenProfile={() => setProfileOpen(true)}
         onLogout={handleLogout}
       />
 
       <div className="flex-1">
         {activePage === 'landing' && (
-          <LandingPage
-            user={user}
-            onStartResearch={() => navigateTo('workspace')}
-            onOpenAuth={handleOpenAuth}
-          />
+          <LandingPage onStartResearch={() => navigateTo('workspace')} />
         )}
         {activePage === 'auth' && (
           <AuthPage
@@ -105,28 +136,31 @@ export default function App() {
             onBackHome={() => navigateTo('landing')}
           />
         )}
+        {activePage === 'profile' && user && (
+          <ProfilePage
+            user={user}
+            activeTab={profileTab}
+            onTabChange={setProfileTab}
+            onUserUpdated={(updated) => setUser(updated)}
+            onLogout={handleLogout}
+            onToggleBookmark={handleToggleBookmark}
+            onBackToWorkspace={() => navigateTo('workspace')}
+            onOpenRunInWorkspace={handleOpenRunInWorkspace}
+          />
+        )}
         {activePage === 'workspace' && (
           <ResearchWorkspace
             user={user}
+            initialSection={workspaceSection}
+            preloadedRun={preloadedRun}
+            onClearPreloadedRun={() => setPreloadedRun(null)}
             onOpenAuth={handleOpenAuth}
-            onOpenProfile={() => setProfileOpen(true)}
-            onLogout={handleLogout}
             onToggleBookmark={handleToggleBookmark}
           />
         )}
       </div>
 
-      <Footer onNavigate={navigateTo} />
-
-      {profileOpen && user && (
-        <ProfileModal
-          user={user}
-          onClose={() => setProfileOpen(false)}
-          onUserUpdated={(updated) => setUser(updated)}
-          onLogout={handleLogout}
-          onToggleBookmark={handleToggleBookmark}
-        />
-      )}
+      <Footer onNavigate={navigateTo} onOpenHistory={handleOpenHistory} />
     </div>
   );
 }

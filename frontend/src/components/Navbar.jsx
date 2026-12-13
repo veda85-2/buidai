@@ -1,31 +1,48 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
-  ChevronDown,
+  History,
   LogIn,
   LogOut,
+  Menu,
   Microscope,
-  UserCheck,
-  UserPlus,
+  Settings,
+  User,
+  X,
 } from 'lucide-react';
 
 export default function Navbar({
   activePage,
+  activeWorkspaceSection,
   onNavigate,
+  onOpenHistory,
+  onOpenProfileTab,
   user,
   onOpenAuth,
-  onOpenProfile,
   onLogout,
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setAvatarOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   const scrollToAbout = () => {
+    setMobileOpen(false);
     if (activePage !== 'landing') {
       onNavigate('landing');
       setTimeout(() => {
         document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-      }, 80);
+      }, 90);
     } else {
       document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -39,129 +56,196 @@ export default function Navbar({
         .join('')
     : '';
 
+  const isHistoryActive =
+    (activePage === 'workspace' && activeWorkspaceSection === 'history') ||
+    activePage === 'profile-history';
+  const isWorkspaceActive =
+    activePage === 'workspace' && activeWorkspaceSection !== 'history';
+
+  const navItems = [
+    {
+      id: 'home',
+      label: 'Home',
+      active: activePage === 'landing',
+      onClick: () => {
+        setMobileOpen(false);
+        onNavigate('landing');
+      },
+    },
+    {
+      id: 'workspace',
+      label: 'Research Workspace',
+      active: isWorkspaceActive,
+      onClick: () => {
+        setMobileOpen(false);
+        onNavigate('workspace');
+      },
+    },
+    {
+      id: 'history',
+      label: 'Research History',
+      active: isHistoryActive,
+      onClick: () => {
+        setMobileOpen(false);
+        onOpenHistory();
+      },
+    },
+    {
+      id: 'about',
+      label: 'About',
+      active: false,
+      onClick: scrollToAbout,
+    },
+  ];
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[#073B60]/10 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        {/* Left: Logo & Brand */}
         <button
           type="button"
-          onClick={() => onNavigate('landing')}
-          className="group flex items-center gap-2.5 text-left focus:outline-none"
+          onClick={() => {
+            setMobileOpen(false);
+            onNavigate('landing');
+          }}
+          className="group flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#073B60] text-white shadow-sm transition-all duration-200 group-hover:scale-105 group-hover:bg-[#0891B2]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#073B60] text-white transition-colors duration-200 group-hover:bg-[#0891B2]">
             <Microscope className="h-5 w-5" />
           </div>
-          <div>
-            <span className="font-display text-lg font-bold tracking-tight text-[#073B60]">
-              MediScope <span className="text-[#0891B2]">AI</span>
-            </span>
-            <p className="hidden font-mono text-[10px] font-medium uppercase tracking-wider text-[#4B677D] sm:block">
-              Autonomous Health Intelligence
-            </p>
-          </div>
+          <span className="text-[17px] font-semibold tracking-tight text-[#073B60]">
+            MediScope <span className="text-[#0891B2]">AI</span>
+          </span>
         </button>
 
-        <nav className="flex items-center gap-1.5 sm:gap-4">
+        {/* Centre: Primary Navigation */}
+        <nav className="hidden items-center gap-7 md:flex" aria-label="Primary navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className={`relative py-5 text-[14px] font-medium transition-colors ${
+                item.active
+                  ? 'text-[#0891B2]'
+                  : 'text-[#102F46] hover:text-[#0891B2]'
+              }`}
+            >
+              <span>{item.label}</span>
+              {item.active && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[#0891B2]" />
+              )}
+            </button>
+          ))}
+        </nav>
+
+        {/* Right: Start Research + Circular Avatar / Auth */}
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => onNavigate('landing')}
-            className={`rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${
-              activePage === 'landing'
-                ? 'bg-[#0891B2]/10 text-[#0891B2]'
-                : 'text-[#102F46] hover:text-[#0891B2]'
-            }`}
+            onClick={() => {
+              setMobileOpen(false);
+              onNavigate('workspace');
+            }}
+            className="hidden items-center gap-1.5 rounded-xl bg-[#0891B2] px-4 py-2 text-[14px] font-medium text-white shadow-sm transition-colors hover:bg-[#073B60] focus:outline-none focus:ring-2 focus:ring-[#0891B2]/30 sm:inline-flex"
           >
-            Home
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('workspace')}
-            className={`rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors ${
-              activePage === 'workspace'
-                ? 'bg-[#0891B2]/10 text-[#0891B2]'
-                : 'text-[#102F46] hover:text-[#0891B2]'
-            }`}
-          >
-            Research Workspace
-          </button>
-          <button
-            type="button"
-            onClick={scrollToAbout}
-            className="hidden rounded-lg px-2.5 py-1.5 text-sm font-medium text-[#102F46] transition-colors hover:text-[#0891B2] md:inline-flex"
-          >
-            About
+            <span>Start Research</span>
+            <ArrowRight className="h-4 w-4" />
           </button>
 
           {user ? (
-            <div className="relative">
+            <div className="relative" ref={dropdownRef}>
               <button
                 type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                className="flex items-center gap-2 rounded-xl border border-[#073B60]/15 bg-[#F5F8FC] py-1.5 pl-1.5 pr-3 text-left transition-all hover:border-[#0891B2]"
+                onClick={() => setAvatarOpen((v) => !v)}
+                aria-label="Open researcher account menu"
+                aria-expanded={avatarOpen}
+                className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-[#073B60] text-xs font-semibold text-white ring-offset-2 transition-all hover:border-[#0891B2] focus:outline-none focus:ring-2 focus:ring-[#0891B2]/40"
               >
                 {user.avatarUrl ? (
                   <img
                     src={user.avatarUrl}
                     alt={user.fullName}
-                    className="h-7 w-7 rounded-lg object-cover"
+                    className="h-full w-full object-cover"
                   />
                 ) : (
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#073B60] font-display text-xs font-bold text-white">
-                    {initials}
-                  </span>
+                  <span>{initials}</span>
                 )}
-                <div className="hidden max-w-[130px] sm:block">
-                  <p className="truncate text-xs font-bold text-[#073B60]">{user.fullName}</p>
-                  <p className="truncate text-[10px] text-[#4B677D]">{user.profile?.role}</p>
-                </div>
-                <ChevronDown className="h-3.5 w-3.5 text-[#4B677D]" />
               </button>
 
-              {menuOpen && (
-                <div
-                  onMouseLeave={() => setMenuOpen(false)}
-                  className="absolute right-0 mt-2 w-60 rounded-2xl border border-[#073B60]/10 bg-white p-2 shadow-xl animate-fade-in"
-                >
-                  <div className="border-b border-[#073B60]/10 px-3 py-2">
-                    <p className="truncate text-xs font-bold text-[#073B60]">{user.fullName}</p>
-                    <p className="truncate text-[11px] text-[#4B677D]">{user.email}</p>
+              {avatarOpen && (
+                <div className="absolute right-0 mt-2.5 w-60 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl animate-fade-in">
+                  <div className="border-b border-slate-100 px-3 py-2.5">
+                    <p className="truncate text-sm font-semibold text-[#073B60]">
+                      {user.fullName}
+                    </p>
+                    <p className="truncate text-xs text-[#4B677D]">{user.email}</p>
                   </div>
+
+                  <div className="mt-1 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarOpen(false);
+                        onOpenProfileTab('overview');
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] font-medium text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
+                    >
+                      <User className="h-4 w-4 text-[#0891B2]" />
+                      <span>My Profile</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarOpen(false);
+                        onOpenProfileTab('bookmarks');
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[14px] font-medium text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <Bookmark className="h-4 w-4 text-[#0891B2]" />
+                        <span>Saved Studies</span>
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-[#073B60]">
+                        {user.bookmarks?.length || 0}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarOpen(false);
+                        onOpenProfileTab('history');
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] font-medium text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
+                    >
+                      <History className="h-4 w-4 text-[#0891B2]" />
+                      <span>Research History</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarOpen(false);
+                        onOpenProfileTab('settings');
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] font-medium text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
+                    >
+                      <Settings className="h-4 w-4 text-[#0891B2]" />
+                      <span>Settings</span>
+                    </button>
+                  </div>
+
+                  <div className="my-1.5 border-t border-slate-100" />
+
                   <button
                     type="button"
                     onClick={() => {
-                      setMenuOpen(false);
-                      onOpenProfile();
-                    }}
-                    className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
-                  >
-                    <UserCheck className="h-4 w-4 text-[#0891B2]" />
-                    <span>
-                      {user.profileCompleted ? 'Edit Researcher Profile' : 'Add Researcher Profile'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenProfile();
-                    }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#102F46] transition-colors hover:bg-[#F5F8FC] hover:text-[#0891B2]"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Bookmark className="h-4 w-4 text-[#0891B2]" />
-                      <span>Saved Studies</span>
-                    </span>
-                    <span className="rounded-full bg-[#0891B2]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0891B2]">
-                      {user.bookmarks?.length || 0}
-                    </span>
-                  </button>
-                  <div className="my-1 border-t border-[#073B60]/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
+                      setAvatarOpen(false);
                       onLogout();
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[14px] font-medium text-red-700 transition-colors hover:bg-red-50"
                   >
                     <LogOut className="h-4 w-4" />
                     <span>Log Out</span>
@@ -170,36 +254,81 @@ export default function Navbar({
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onOpenAuth('login')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#073B60]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#073B60] transition-colors hover:border-[#0891B2] hover:text-[#0891B2]"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>Log In</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenAuth('signup')}
-                className="hidden items-center gap-1.5 rounded-lg bg-[#073B60]/5 px-3 py-1.5 text-xs font-semibold text-[#073B60] transition-colors hover:bg-[#0891B2]/10 hover:text-[#0891B2] sm:inline-flex"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>Sign Up</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onOpenAuth('login');
+              }}
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[14px] font-medium text-[#073B60] transition-colors hover:border-[#0891B2] hover:text-[#0891B2] sm:inline-flex"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Log In</span>
+            </button>
           )}
 
+          {/* Mobile Hamburger Button */}
           <button
             type="button"
-            onClick={() => onNavigate('workspace')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0891B2] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#073B60] focus:outline-none focus:ring-2 focus:ring-[#0891B2]/40 sm:px-4 sm:text-sm"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-[#073B60] hover:bg-[#F5F8FC] md:hidden"
           >
-            <span>Start Research</span>
-            <ArrowRight className="h-4 w-4" />
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
-        </nav>
+        </div>
       </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileOpen && (
+        <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden animate-fade-in">
+          <div className="space-y-1">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[15px] font-medium transition-colors ${
+                  item.active
+                    ? 'bg-[#0891B2]/10 text-[#0891B2]'
+                    : 'text-[#102F46] hover:bg-[#F5F8FC]'
+                }`}
+              >
+                <span>{item.label}</span>
+                {item.active && <span className="h-2 w-2 rounded-full bg-[#0891B2]" />}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                onNavigate('workspace');
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0891B2] px-4 py-2.5 text-[14px] font-semibold text-white"
+            >
+              <span>Start Research</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+
+            {!user && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onOpenAuth('login');
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-[14px] font-medium text-[#073B60]"
+              >
+                <LogIn className="h-4 w-4" />
+                <span>Log In / Sign Up</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

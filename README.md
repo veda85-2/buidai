@@ -8,7 +8,7 @@ An autonomous medical research platform for researchers, medical students, and h
 
 ## Architecture & Tech Stack
 
-- **Frontend:** React 18 + Vite, Tailwind CSS (`Space Grotesk`, `Plus Jakarta Sans`, `JetBrains Mono`), custom scientific UI animations, Lucide icons, LocalStorage per-user research history
+- **Frontend:** React 18 + Vite, Tailwind CSS (`Inter` typography with `JetBrains Mono` for identifiers), subtle UI animations, Lucide icons, LocalStorage per-user research history
 - **Backend:** Node.js + Express, Zod validation, salted `scrypt` password auth + HMAC-SHA256 session tokens + Google Identity Services ID token verification, Server-Sent Events (SSE) for real-time per-source extraction progress
 - **Live Web Research Engine:** TinyFish Search API (`api.search.tinyfish.ai`) + TinyFish Browser Automation SSE API (`agent.tinyfish.ai/v1/automation/run-sse`) with structured `output_schema` extraction + TinyFish Fetch API (`api.fetch.tinyfish.ai`) for live follow-up verification
 
@@ -17,7 +17,7 @@ An autonomous medical research platform for researchers, medical students, and h
 ## Key Features
 
 - **Authentication & Researcher Accounts:** Email/Password Sign Up & Log In, Google Sign-Up / Sign-In (when `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` are set), and Log Out.
-- **Researcher Profile Management:** Add/edit full name, clinical role, institution, medical specialty, ORCID iD, research bio, avatar URL, and preferred default medical sources.
+- **Dedicated Researcher Profile Page:** Overview, Saved Studies, Research History, and Settings tabs with inline profile editor (full name, clinical role, institution, medical specialty, ORCID iD, research bio, preferred sources) and real activity statistics.
 - **Concurrent Autonomous Research:** Investigates PubMed, WHO, NIH, and CDC concurrently with real-time SSE extraction status and live TinyFish browser preview links.
 - **Structured 9-Section Evidence Dossiers:** Executive Summary, Key Scientific Findings, Individual Source Cards (marking missing metadata as `"Not reported"`), Comparative Evidence Table (`Agrees` / `Conflicts` / `Cannot be directly compared`), Supporting & Conflicting Evidence, Limitations & Gaps, Source References, and Contextual Research Copilot.
 - **Report Export, Citation Copy & Study Bookmarks:** Export full reports as Markdown (`.md`) or JSON (`.json`), filter source cards by evidence stance, copy formatted citations, and bookmark studies to your profile.
@@ -39,7 +39,7 @@ An autonomous medical research platform for researchers, medical students, and h
 │       ├── tinyfishClient.js    # Concurrent TinyFish Search + Automation SSE + schema normalization
 │       ├── evidenceEngine.js    # Cross-source evidence comparison, synthesis & grounded follow-up copilot
 │       ├── routes/auth.js       # /api/auth/{config,signup,login,google,me,profile,bookmarks,logout}
-│       ├── routes/research.js   # /api/health, /api/sources, /api/research/stream, /api/research, /api/research/followup
+│       ├── routes/research.js   # /api/health, /api/sources, /api/research/{stream,synthesize,followup}
 │       └── index.js             # Express server entrypoint
 └── frontend/
     ├── public/images/hero-lab.jpg
@@ -53,7 +53,7 @@ An autonomous medical research platform for researchers, medical students, and h
         ├── utils/reportExport.js
         └── components/
             ├── AuthPage.jsx
-            ├── ProfileModal.jsx
+            ├── ProfilePage.jsx
             ├── Navbar.jsx
             ├── Footer.jsx
             ├── LandingPage.jsx

@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ExternalLink,
-  Globe,
   Loader2,
   Play,
-  Sparkles,
+  RefreshCw,
+  Search,
   Square,
-  UserCheck,
 } from 'lucide-react';
 import ResearchResults from './ResearchResults';
 import WorkspaceSidebar from './WorkspaceSidebar';
@@ -25,28 +25,28 @@ const DEFAULT_SOURCES = [
     name: 'PubMed / NCBI',
     shortName: 'PubMed',
     domain: 'pubmed.ncbi.nlm.nih.gov',
-    description: 'Peer-reviewed biomedical literature, clinical trials, and systematic reviews.',
+    description: 'Peer-reviewed studies & trials',
   },
   {
     id: 'who',
     name: 'World Health Organization (WHO)',
     shortName: 'WHO',
     domain: 'who.int',
-    description: 'Global public health guidelines, fact sheets, and international consensus.',
+    description: 'Global guidelines & fact sheets',
   },
   {
     id: 'nih',
     name: 'National Institutes of Health (NIH)',
     shortName: 'NIH',
     domain: 'nih.gov',
-    description: 'NIH institute clinical guidance and biomedical research summaries.',
+    description: 'Clinical guidance & research summaries',
   },
   {
     id: 'cdc',
     name: 'Centers for Disease Control and Prevention (CDC)',
     shortName: 'CDC',
     domain: 'cdc.gov',
-    description: 'U.S. public health guidelines, MMWR reports, and surveillance data.',
+    description: 'Surveillance & MMWR briefs',
   },
 ];
 
@@ -57,60 +57,126 @@ const DEFAULT_SUGGESTIONS = [
   'What do clinical studies and global guidelines report on vitamin D supplementation for preventing acute respiratory infections?',
 ];
 
-function StatusBadge({ status }) {
+function getFriendlyStatus(status) {
   switch (status) {
-    case 'completed':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#15803D]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#15803D]">
-          <CheckCircle2 className="h-3 w-3" />
-          Completed
-        </span>
-      );
-    case 'partial':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#D97706]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#D97706]">
-          <AlertTriangle className="h-3 w-3" />
-          Partial
-        </span>
-      );
-    case 'failed':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
-          <AlertCircle className="h-3 w-3" />
-          Failed
-        </span>
-      );
+    case 'queued':
+      return {
+        label: 'Waiting',
+        badgeClass: 'bg-slate-100 text-[#4B677D]',
+        spinning: false,
+      };
     case 'searching':
+      return {
+        label: 'Searching',
+        badgeClass: 'bg-[#0891B2]/10 text-[#0891B2]',
+        spinning: true,
+      };
     case 'navigating':
     case 'extracting':
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-[#0891B2]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#0891B2]">
-          <Loader2 className="h-3 w-3 animate-spin" />
-          {status === 'searching'
-            ? 'Searching'
-            : status === 'navigating'
-              ? 'Navigating'
-              : 'Extracting'}
-        </span>
-      );
+      return {
+        label: 'Retrieving',
+        badgeClass: 'bg-[#0891B2]/15 text-[#073B60]',
+        spinning: true,
+      };
+    case 'completed':
+    case 'partial':
+      return {
+        label: 'Completed',
+        badgeClass: 'bg-[#15803D]/10 text-[#15803D]',
+        spinning: false,
+      };
+    case 'failed':
+      return {
+        label: 'Failed',
+        badgeClass: 'bg-red-100 text-red-700',
+        spinning: false,
+      };
     default:
-      return (
-        <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#4B677D]">
-          Queued
-        </span>
-      );
+      return {
+        label: 'Waiting',
+        badgeClass: 'bg-slate-100 text-[#4B677D]',
+        spinning: false,
+      };
   }
+}
+
+function StepProgressIndicator({ runPhase, sourceProgress }) {
+  const entries = Object.values(sourceProgress);
+  const hasStarted = runPhase !== 'idle' || entries.length > 0;
+  const anySearching = entries.some((e) => e.status === 'searching');
+  const anyRetrieving = entries.some(
+    (e) => e.status === 'navigating' || e.status === 'extracting',
+  );
+  const allFinished =
+    entries.length > 0 &&
+    entries.every(
+      (e) => e.status === 'completed' || e.status === 'partial' || e.status === 'failed',
+    );
+  const hasReportReady = runPhase === 'success' || runPhase === 'partial';
+
+  let currentStep = 0;
+  if (hasReportReady || (allFinished && runPhase !== 'loading')) currentStep = 4;
+  else if (anyRetrieving) currentStep = 3;
+  else if (anySearching || hasStarted) currentStep = 2;
+  else currentStep = 1;
+
+  const steps = [
+    { id: 1, label: 'Question Ready' },
+    { id: 2, label: 'Searching Sources' },
+    { id: 3, label: 'Retrieving Evidence' },
+    { id: 4, label: 'Comparing Findings' },
+  ];
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map((step) => {
+          const isComplete = currentStep > step.id || (step.id === 4 && hasReportReady);
+          const isActive = currentStep === step.id && !isComplete && runPhase === 'loading';
+          return (
+            <div key={step.id} className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors ${
+                  isComplete
+                    ? 'bg-[#15803D] text-white'
+                    : isActive
+                      ? 'bg-[#0891B2] text-white'
+                      : 'border border-slate-200 bg-[#F5F8FC] text-[#4B677D]'
+                }`}
+              >
+                {isComplete ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : isActive ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  step.id
+                )}
+              </div>
+              <span
+                className={`truncate text-[13px] font-medium ${
+                  isComplete || isActive ? 'text-[#073B60]' : 'text-[#4B677D]'
+                }`}
+              >
+                {step.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export default function ResearchWorkspace({
   user,
+  initialSection = 'workspace',
+  preloadedRun = null,
+  onClearPreloadedRun,
   onOpenAuth,
-  onOpenProfile,
-  onLogout,
   onToggleBookmark,
 }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeSection, setActiveSection] = useState('workspace');
+  const [activeSection, setActiveSection] = useState(initialSection);
   const [sourcesCatalog, setSourcesCatalog] = useState(DEFAULT_SOURCES);
   const [suggestedQuestions, setSuggestedQuestions] = useState(DEFAULT_SUGGESTIONS);
 
@@ -119,14 +185,26 @@ export default function ResearchWorkspace({
     user?.profile?.preferredSources || ['pubmed', 'who', 'nih'],
   );
 
-  const [runPhase, setRunPhase] = useState('idle');
+  const [runPhase, setRunPhase] = useState('idle'); // idle | loading | success | partial | error
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [sourceProgress, setSourceProgress] = useState({});
   const [activeRunData, setActiveRunData] = useState(null);
+  const [retryingIds, setRetryingIds] = useState([]);
 
   const [history, setHistory] = useState(() => loadResearchHistory(user?.id));
   const abortControllerRef = useRef(null);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
+
+  useEffect(() => {
+    if (preloadedRun) {
+      handleLoadHistoryItem(preloadedRun);
+      onClearPreloadedRun?.();
+    }
+  }, [preloadedRun]);
 
   useEffect(() => {
     setHistory(loadResearchHistory(user?.id));
@@ -143,9 +221,17 @@ export default function ResearchWorkspace({
         if (data?.suggestedQuestions?.length) setSuggestedQuestions(data.suggestedQuestions);
       })
       .catch(() => {
-        // Keep built-in source definitions if backend metadata probe is unavailable
+        // Keep built-in source definitions if backend metadata probe fails
       });
   }, []);
+
+  const failedSourceIds = useMemo(
+    () =>
+      Object.values(sourceProgress)
+        .filter((item) => item.status === 'failed')
+        .map((item) => item.sourceId),
+    [sourceProgress],
+  );
 
   const toggleSource = (sourceId) => {
     if (runPhase === 'loading') return;
@@ -164,12 +250,14 @@ export default function ResearchWorkspace({
     setErrorMessage('');
     setSourceProgress({});
     setActiveRunData(null);
+    setRetryingIds([]);
     setQuery('');
   };
 
   const handleCancelRun = () => {
     abortControllerRef.current?.abort();
     setRunPhase('idle');
+    setRetryingIds([]);
     setStatusMessage('Research run cancelled.');
   };
 
@@ -205,20 +293,82 @@ export default function ResearchWorkspace({
       };
     }
     setSourceProgress(restoredProgress);
-    setErrorMessage(item.status === 'error' ? 'Previous run failed across all sources.' : '');
-    setStatusMessage(`Loaded saved investigation from ${new Date(item.completedAt || item.startedAt).toLocaleString()}.`);
+    setErrorMessage(item.status === 'error' ? 'Previous run failed across selected sources.' : '');
+    setStatusMessage(
+      `Loaded saved investigation from ${new Date(item.completedAt || item.startedAt).toLocaleString()}.`,
+    );
     setActiveSection('reports');
+  };
+
+  const streamResearchSources = async ({ targetQuery, sourceIds, signal }) => {
+    const response = await fetch('/api/research/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: targetQuery, sources: sourceIds }),
+      signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw new Error(errBody?.error || `Backend returned HTTP ${response.status}`);
+    }
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    let terminalPayload = null;
+
+    const handleFrame = (rawFrame) => {
+      let eventName = 'message';
+      const dataLines = [];
+      for (const line of rawFrame.split('\n')) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice('event:'.length).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice('data:'.length).trim());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const parsed = JSON.parse(dataLines.join('\n'));
+
+      if (eventName === 'source_progress') {
+        setSourceProgress((prev) => ({
+          ...prev,
+          [parsed.sourceId]: {
+            ...(prev[parsed.sourceId] || {}),
+            ...parsed,
+          },
+        }));
+      } else if (eventName === 'report_ready') {
+        terminalPayload = { ok: true, result: parsed };
+      } else if (eventName === 'research_error') {
+        terminalPayload = { ok: false, error: parsed.error, result: parsed.result || null };
+      }
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value.replaceAll('\r\n', '\n');
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        if (frame.trim()) handleFrame(frame);
+      }
+    }
+    if (buffer.trim()) handleFrame(buffer);
+
+    return terminalPayload;
   };
 
   const handleStartResearch = async (e) => {
     e?.preventDefault();
     const trimmed = query.trim();
     if (trimmed.length < 5) {
-      setErrorMessage('Please enter a specific medical research question (at least 5 characters).');
+      setErrorMessage('Please enter a medical research question (at least 5 characters).');
       return;
     }
     if (selectedSourceIds.length === 0) {
-      setErrorMessage('Select at least one credible medical source to investigate.');
+      setErrorMessage('Select at least one medical source to investigate.');
       return;
     }
 
@@ -230,7 +380,8 @@ export default function ResearchWorkspace({
     setErrorMessage('');
     setActiveRunData(null);
     setActiveSection('workspace');
-    setStatusMessage('Dispatching concurrent TinyFish autonomous research agents...');
+    setRetryingIds([]);
+    setStatusMessage('Searching and retrieving evidence from selected sources...');
 
     const initialProgress = {};
     for (const id of selectedSourceIds) {
@@ -239,90 +390,43 @@ export default function ResearchWorkspace({
         sourceId: id,
         sourceName: src?.name || id,
         status: 'queued',
-        message: 'Queued for concurrent live navigation...',
+        message: 'Waiting to start...',
       };
     }
     setSourceProgress(initialProgress);
 
     try {
-      const response = await fetch('/api/research/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: trimmed, sources: selectedSourceIds }),
+      const terminal = await streamResearchSources({
+        targetQuery: trimmed,
+        sourceIds: selectedSourceIds,
         signal: controller.signal,
       });
 
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => ({}));
-        throw new Error(errBody?.error || `Backend returned HTTP ${response.status}`);
-      }
-
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = '';
-      let receivedTerminal = false;
-
-      const handleFrame = (rawFrame) => {
-        let eventName = 'message';
-        const dataLines = [];
-        for (const line of rawFrame.split('\n')) {
-          if (line.startsWith('event:')) {
-            eventName = line.slice('event:'.length).trim();
-          } else if (line.startsWith('data:')) {
-            dataLines.push(line.slice('data:'.length).trim());
-          }
-        }
-        if (dataLines.length === 0) return;
-        const parsed = JSON.parse(dataLines.join('\n'));
-
-        if (eventName === 'session_started') {
-          setStatusMessage(
-            `Investigating ${parsed.sources?.length || selectedSourceIds.length} independent medical sources concurrently...`,
-          );
-        } else if (eventName === 'source_progress') {
-          setSourceProgress((prev) => ({
-            ...prev,
-            [parsed.sourceId]: {
-              ...(prev[parsed.sourceId] || {}),
-              ...parsed,
-            },
-          }));
-        } else if (eventName === 'report_ready') {
-          receivedTerminal = true;
-          setActiveRunData(parsed);
-          const nextPhase = parsed.status === 'partial' ? 'partial' : 'success';
-          setRunPhase(nextPhase);
-          setStatusMessage(
-            nextPhase === 'partial'
-              ? `Completed with partial failures (${parsed.succeededCount} succeeded, ${parsed.failedCount} failed). Findings below reflect retrieved sources.`
-              : `Research complete across ${parsed.succeededCount} medical sources.`,
-          );
-          const updatedHistory = saveResearchToHistory(parsed, user?.id);
-          setHistory(updatedHistory);
-        } else if (eventName === 'research_error') {
-          receivedTerminal = true;
+      if (!terminal) {
+        if (!controller.signal.aborted) {
           setRunPhase('error');
-          setErrorMessage(parsed.error || 'All selected sources failed to return evidence.');
-          if (parsed.result) {
-            setActiveRunData(parsed.result);
-          }
+          setErrorMessage('The live research stream ended before delivering a final report.');
         }
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += value.replaceAll('\r\n', '\n');
-        const frames = buffer.split('\n\n');
-        buffer = frames.pop() ?? '';
-        for (const frame of frames) {
-          if (frame.trim()) handleFrame(frame);
-        }
+        return;
       }
-      if (buffer.trim()) handleFrame(buffer);
 
-      if (!receivedTerminal && !controller.signal.aborted) {
+      if (terminal.ok) {
+        const result = terminal.result;
+        setActiveRunData(result);
+        const nextPhase = result.status === 'partial' ? 'partial' : 'success';
+        setRunPhase(nextPhase);
+        setStatusMessage(
+          nextPhase === 'partial'
+            ? `Retrieved evidence from ${result.succeededCount} of ${result.sourceResults?.length || selectedSourceIds.length} sources. You can retry failed sources below.`
+            : `All ${result.succeededCount} selected sources completed extraction.`,
+        );
+        setHistory(saveResearchToHistory(result, user?.id));
+      } else {
         setRunPhase('error');
-        setErrorMessage('The live research stream ended before delivering a final report.');
+        setErrorMessage(terminal.error || 'All selected sources failed to return evidence.');
+        if (terminal.result) {
+          setActiveRunData(terminal.result);
+        }
       }
     } catch (err) {
       if (err?.name === 'AbortError') return;
@@ -331,8 +435,99 @@ export default function ResearchWorkspace({
     }
   };
 
+  const handleRetrySources = async (idsToRetry) => {
+    const cleanIds = idsToRetry.filter(Boolean);
+    if (cleanIds.length === 0 || runPhase === 'loading') return;
+
+    const targetQuery = (activeRunData?.query || query).trim();
+    if (!targetQuery) return;
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setRunPhase('loading');
+    setRetryingIds(cleanIds);
+    setErrorMessage('');
+    setStatusMessage(`Retrying ${cleanIds.length} failed ${cleanIds.length === 1 ? 'source' : 'sources'}...`);
+
+    setSourceProgress((prev) => {
+      const next = { ...prev };
+      for (const id of cleanIds) {
+        next[id] = {
+          ...(next[id] || {}),
+          status: 'queued',
+          message: 'Waiting to retry...',
+        };
+      }
+      return next;
+    });
+
+    try {
+      const terminal = await streamResearchSources({
+        targetQuery,
+        sourceIds: cleanIds,
+        signal: controller.signal,
+      });
+
+      const retriedSourceResults = terminal?.result?.sourceResults || [];
+      const priorSourceResults = activeRunData?.sourceResults || [];
+
+      const mergedById = new Map();
+      for (const sr of priorSourceResults) {
+        mergedById.set(sr.sourceId, sr);
+      }
+      for (const sr of retriedSourceResults) {
+        mergedById.set(sr.sourceId, sr);
+      }
+      const combinedResults = Array.from(mergedById.values());
+
+      if (combinedResults.length === 0) {
+        setRunPhase('error');
+        setErrorMessage(terminal?.error || 'Retry did not return extractable evidence.');
+        return;
+      }
+
+      const synthResp = await fetch('/api/research/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: targetQuery,
+          sourceResults: combinedResults,
+        }),
+        signal: controller.signal,
+      });
+      const combinedRun = await synthResp.json();
+      if (!synthResp.ok) {
+        throw new Error(combinedRun?.error || 'Failed to synthesize combined results.');
+      }
+
+      setActiveRunData(combinedRun);
+      if (combinedRun.status === 'error') {
+        setRunPhase('error');
+        setErrorMessage('Retried sources failed to return extractable evidence.');
+      } else if (combinedRun.status === 'partial') {
+        setRunPhase('partial');
+        setStatusMessage(
+          `Retrieved evidence from ${combinedRun.succeededCount} of ${combinedRun.sourceResults.length} sources. Remaining failed sources can be retried below.`,
+        );
+        setHistory(saveResearchToHistory(combinedRun, user?.id));
+      } else {
+        setRunPhase('success');
+        setStatusMessage(`All ${combinedRun.succeededCount} selected sources completed extraction.`);
+        setHistory(saveResearchToHistory(combinedRun, user?.id));
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      setRunPhase(activeRunData?.report ? 'partial' : 'error');
+      setErrorMessage(err?.message || 'Retry failed.');
+    } finally {
+      setRetryingIds([]);
+    }
+  };
+
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] bg-[#F5F8FC]">
+    <div className="flex min-h-[calc(100vh-4rem)] w-full overflow-x-hidden bg-[#F5F8FC]">
       <WorkspaceSidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
@@ -344,63 +539,77 @@ export default function ResearchWorkspace({
         activeRunId={activeRunData?.id}
         onLoadHistoryItem={handleLoadHistoryItem}
         onClearHistory={() => setHistory(clearResearchHistory(user?.id))}
-        user={user}
-        onOpenProfile={onOpenProfile}
-        onOpenAuth={onOpenAuth}
-        onLogout={onLogout}
       />
 
       <main className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10">
-        <div className="mx-auto max-w-6xl space-y-6">
-          {/* Header */}
-          <div className="flex flex-wrap items-center justify-between gap-4 animate-fade-up">
+        <div className="mx-auto max-w-5xl space-y-6">
+          {/* Page Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-mono text-xs font-bold uppercase tracking-widest text-[#0891B2]">
-                Autonomous Research Workbench
-              </p>
-              <h1 className="mt-1 font-display text-2xl font-bold text-[#073B60] sm:text-3xl">
-                Medical Evidence Investigation
+              <h1 className="text-[26px] font-semibold text-[#073B60] sm:text-[32px]">
+                Research Workspace
               </h1>
+              <p className="mt-1 text-[15px] text-[#4B677D]">
+                Ask a biomedical research question and compare evidence across credible sources.
+              </p>
             </div>
+            <span className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[13px] font-medium text-[#4B677D]">
+              Research tool only • Not for clinical diagnosis
+            </span>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {user && !user.profileCompleted && (
-                <button
-                  type="button"
-                  onClick={onOpenProfile}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#0891B2]/40 bg-[#0891B2]/10 px-3.5 py-2 text-xs font-semibold text-[#073B60] transition-colors hover:bg-[#0891B2]/20"
-                >
-                  <UserCheck className="h-3.5 w-3.5 text-[#0891B2]" />
-                  <span>Complete Your Researcher Profile</span>
-                </button>
-              )}
-              <div className="rounded-xl border border-[#073B60]/10 bg-white px-3.5 py-2 text-xs text-[#4B677D] shadow-sm">
-                Research synthesis only • Not for clinical diagnosis
-              </div>
-            </div>
+          {/* Mobile Section Bar */}
+          <div className="flex flex-wrap gap-2 md:hidden">
+            <button
+              type="button"
+              onClick={handleNewResearch}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[13px] font-medium text-[#073B60]"
+            >
+              New Research
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectSection('workspace')}
+              className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${
+                activeSection === 'workspace'
+                  ? 'bg-[#073B60] text-white'
+                  : 'border border-slate-200 bg-white text-[#073B60]'
+              }`}
+            >
+              Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectSection('history')}
+              className={`rounded-lg px-3 py-1.5 text-[13px] font-medium ${
+                activeSection === 'history'
+                  ? 'bg-[#073B60] text-white'
+                  : 'border border-slate-200 bg-white text-[#073B60]'
+              }`}
+            >
+              History ({history.length})
+            </button>
           </div>
 
           {/* History View Panel */}
           {activeSection === 'history' && (
-            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-[#073B60]">
-                  Saved Research History (LocalStorage)
-                </h2>
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card animate-fade-in">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[22px] font-semibold text-[#073B60]">Research History</h2>
                 {history.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setHistory(clearResearchHistory(user?.id))}
-                    className="text-xs font-semibold text-amber-700 hover:underline"
+                    className="text-[13px] font-medium text-amber-700 hover:underline"
                   >
-                    Clear All History
+                    Clear History
                   </button>
                 )}
               </div>
               {history.length === 0 ? (
-                <p className="mt-3 text-sm text-[#4B677D]">
-                  No completed research runs saved yet. Start an investigation below to store
-                  reports locally.
+                <p className="mt-3 text-[15px] text-[#4B677D]">
+                  No completed research runs saved yet. Start an investigation below to save reports
+                  for quick review.
                 </p>
               ) : (
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -409,10 +618,10 @@ export default function ResearchWorkspace({
                       key={item.id}
                       type="button"
                       onClick={() => handleLoadHistoryItem(item)}
-                      className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] p-4 text-left transition-all hover:border-[#0891B2] hover:bg-white"
+                      className="rounded-xl border border-slate-200 bg-[#F5F8FC] p-4 text-left transition-colors hover:border-[#0891B2] hover:bg-white"
                     >
-                      <p className="font-semibold text-[#073B60]">{item.query}</p>
-                      <p className="mt-1.5 font-mono text-xs text-[#4B677D]">
+                      <p className="font-medium text-[#073B60] break-words">{item.query}</p>
+                      <p className="mt-1.5 text-[13px] text-[#4B677D]">
                         {new Date(item.completedAt || item.startedAt).toLocaleString()} •{' '}
                         {item.report?.publications?.length || 0} publications extracted
                       </p>
@@ -423,60 +632,42 @@ export default function ResearchWorkspace({
             </section>
           )}
 
-          {/* Query Input & Source Selection Composer */}
+          {/* Primary Focus: Research Question Composer */}
           <form
             onSubmit={handleStartResearch}
-            className="rounded-2xl border border-[#073B60]/15 bg-white p-6 shadow-card animate-fade-up"
+            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-7"
           >
             <label
               htmlFor="research-query"
-              className="block font-display text-sm font-bold text-[#073B60]"
+              className="block text-[16px] font-semibold text-[#073B60]"
             >
-              Natural-Language Medical Research Question
+              Research Question
             </label>
-            <textarea
-              id="research-query"
-              rows={3}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              disabled={runPhase === 'loading'}
-              placeholder="e.g., What does current clinical evidence show about GLP-1 receptor agonists and cardiovascular outcomes in non-diabetic adults with obesity?"
-              className="mt-2 w-full rounded-xl border border-[#073B60]/20 bg-[#F5F8FC] px-4 py-3 text-sm text-[#102F46] placeholder-[#4B677D] transition-colors focus:border-[#0891B2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0891B2]/20 disabled:opacity-60"
-            />
-
-            {/* Suggested Research Questions */}
-            <div className="mt-4">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#4B677D]">
-                <Sparkles className="h-3.5 w-3.5 text-[#0891B2]" />
-                <span>Suggested Research Questions</span>
-              </div>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {suggestedQuestions.map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    disabled={runPhase === 'loading'}
-                    onClick={() => setQuery(suggestion)}
-                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] px-3 py-2 text-left text-xs text-[#102F46] transition-all hover:border-[#0891B2]/50 hover:bg-white disabled:opacity-50"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
+            <div className="relative mt-2.5">
+              <Search className="pointer-events-none absolute left-4 top-3.5 h-5 w-5 text-[#4B677D]" />
+              <textarea
+                id="research-query"
+                rows={3}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                disabled={runPhase === 'loading'}
+                placeholder="Example: What does clinical evidence show about GLP-1 receptor agonists and cardiovascular outcomes in non-diabetic adults with obesity?"
+                className="w-full rounded-xl border border-slate-300 bg-[#F5F8FC] py-3 pl-11 pr-4 text-[15px] leading-[1.6] text-[#102F46] placeholder-[#64748B] transition-colors focus:border-[#0891B2] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0891B2]/20 disabled:opacity-60"
+              />
             </div>
 
-            {/* Source Selection Controls */}
-            <div className="mt-5">
+            {/* Compact Source Selection Cards */}
+            <div className="mt-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#073B60]">
-                  Credible Medical Sources (Concurrent Execution)
+                <span className="text-[14px] font-semibold text-[#073B60]">
+                  Select Medical Sources
                 </span>
-                <span className="text-xs text-[#4B677D]">
-                  Recommended: select at least 2 independent sources
+                <span className="text-[13px] text-[#4B677D]">
+                  Select at least 2 sources for cross-study comparison
                 </span>
               </div>
 
-              <div className="mt-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 {sourcesCatalog.map((src) => {
                   const selected = selectedSourceIds.includes(src.id);
                   return (
@@ -485,47 +676,67 @@ export default function ResearchWorkspace({
                       type="button"
                       disabled={runPhase === 'loading'}
                       onClick={() => toggleSource(src.id)}
-                      className={`flex flex-col rounded-xl border p-3.5 text-left transition-all ${
+                      aria-pressed={selected}
+                      className={`flex items-start justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-all ${
                         selected
-                          ? 'border-[#0891B2] bg-[#0891B2]/5 shadow-sm'
-                          : 'border-[#073B60]/10 bg-[#F5F8FC] opacity-75 hover:opacity-100'
+                          ? 'border-[#0891B2] bg-[#0891B2]/5 ring-1 ring-[#0891B2]/25'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-[#F5F8FC]'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#073B60]">{src.shortName}</span>
-                        <span
-                          className={`h-3.5 w-3.5 rounded-full border ${
-                            selected
-                              ? 'border-[#0891B2] bg-[#0891B2]'
-                              : 'border-slate-300 bg-white'
-                          }`}
-                        />
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-semibold text-[#073B60]">{src.shortName}</p>
+                        <p className="mt-0.5 truncate text-[12px] text-[#4B677D]">
+                          {src.description}
+                        </p>
                       </div>
-                      <span className="mt-1 font-mono text-[11px] font-medium text-[#0891B2]">
-                        {src.domain}
+                      <span
+                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                          selected
+                            ? 'border-[#0891B2] bg-[#0891B2] text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {selected && <Check className="h-3 w-3" />}
                       </span>
-                      <p className="mt-1.5 line-clamp-2 text-[11px] text-[#4B677D]">
-                        {src.description}
-                      </p>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Action Bar */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-[#073B60]/10 pt-4">
-              <p className="text-xs text-[#4B677D]">
-                Selected: <strong className="font-mono">{selectedSourceIds.length}</strong>{' '}
-                {selectedSourceIds.length === 1 ? 'source' : 'sources'} • Powered by TinyFish
-                autonomous browser extraction
+            {/* Suggested Research Questions */}
+            <div className="mt-6 border-t border-slate-100 pt-5">
+              <p className="text-[13px] font-medium text-[#4B677D]">
+                Example research questions
               </p>
-              <div className="flex items-center gap-3">
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {suggestedQuestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    disabled={runPhase === 'loading'}
+                    onClick={() => setQuery(suggestion)}
+                    className="rounded-xl border border-slate-200 bg-[#F5F8FC] px-3.5 py-2.5 text-left text-[13px] leading-snug text-[#102F46] transition-colors hover:border-[#0891B2]/50 hover:bg-white disabled:opacity-50"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Action Bar */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+              <p className="text-[14px] text-[#4B677D]">
+                {selectedSourceIds.length}{' '}
+                {selectedSourceIds.length === 1 ? 'source' : 'sources'} selected
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3">
                 {runPhase === 'loading' && (
                   <button
                     type="button"
                     onClick={handleCancelRun}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-[14px] font-medium text-red-700 transition-colors hover:bg-red-100"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" />
                     <span>Cancel</span>
@@ -534,12 +745,12 @@ export default function ResearchWorkspace({
                 <button
                   type="submit"
                   disabled={runPhase === 'loading'}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#073B60] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:-translate-y-0.5 hover:bg-[#0891B2] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#073B60] px-6 py-2.5 text-[15px] font-semibold text-white shadow-sm transition-colors hover:bg-[#0891B2] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {runPhase === 'loading' ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Investigating Live Sources...</span>
+                      <span>Researching...</span>
                     </>
                   ) : (
                     <>
@@ -552,96 +763,151 @@ export default function ResearchWorkspace({
             </div>
           </form>
 
-          {/* Status Banners: Loading / Success / Partial Failure / Error */}
+          {/* Step-by-Step Progress Indicator */}
+          {(runPhase !== 'idle' || Object.keys(sourceProgress).length > 0) && (
+            <StepProgressIndicator runPhase={runPhase} sourceProgress={sourceProgress} />
+          )}
+
+          {/* Status Banners: Error / Partial Results / Complete Results */}
           {runPhase === 'error' && errorMessage && (
-            <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 animate-fade-in">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-              <div>
-                <p className="font-bold">Research Extraction Error</p>
-                <p className="mt-1 text-xs leading-relaxed">{errorMessage}</p>
+            <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800 animate-fade-in">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold">Research Could Not Complete</p>
+                  <p className="mt-1 text-[14px] leading-relaxed break-words">{errorMessage}</p>
+                </div>
               </div>
+              {failedSourceIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRetrySources(failedSourceIds)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-4 py-2 text-[13px] font-semibold text-red-700 hover:bg-red-100"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry Failed Sources</span>
+                </button>
+              )}
             </div>
           )}
 
           {runPhase === 'partial' && (
-            <div className="flex items-start gap-3 rounded-2xl border border-[#D97706]/30 bg-[#D97706]/10 p-4 text-sm text-[#92400E] animate-fade-in">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#D97706]" />
-              <div>
-                <p className="font-bold">Partial Extraction Completed</p>
-                <p className="mt-1 text-xs leading-relaxed">{statusMessage}</p>
+            <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[#D97706]/35 bg-[#D97706]/10 p-4 text-[#92400E] animate-fade-in">
+              <div className="flex items-start gap-3 min-w-0">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#D97706]" />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-semibold">Partial Research Results</p>
+                  <p className="mt-1 text-[14px] leading-relaxed">{statusMessage}</p>
+                </div>
               </div>
+              {failedSourceIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRetrySources(failedSourceIds)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#D97706]/40 bg-white px-4 py-2 text-[13px] font-semibold text-[#92400E] hover:bg-amber-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Retry Failed Sources</span>
+                </button>
+              )}
             </div>
           )}
 
           {runPhase === 'success' && statusMessage && (
-            <div className="flex items-start gap-3 rounded-2xl border border-[#15803D]/25 bg-[#15803D]/10 p-4 text-sm text-[#14532D] animate-fade-in">
+            <div className="flex items-start gap-3 rounded-2xl border border-[#15803D]/25 bg-[#15803D]/10 p-4 text-[#14532D] animate-fade-in">
               <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#15803D]" />
               <div>
-                <p className="font-bold">Live Evidence Extraction Complete</p>
-                <p className="mt-1 text-xs leading-relaxed">{statusMessage}</p>
+                <p className="text-[15px] font-semibold">Complete Research Results</p>
+                <p className="mt-1 text-[14px] leading-relaxed">{statusMessage}</p>
               </div>
             </div>
           )}
 
-          {/* Real-Time Source Extraction Progress */}
+          {/* Source Extraction Progress Cards */}
           {Object.keys(sourceProgress).length > 0 && (
-            <section className="rounded-2xl border border-[#073B60]/10 bg-white p-6 shadow-card animate-fade-in">
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-card animate-fade-in">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-[#0891B2]" />
-                  <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[#073B60]">
-                    Real-Time Source Extraction Progress
-                  </h2>
-                </div>
+                <h2 className="text-[18px] font-semibold text-[#073B60]">
+                  Source Retrieval Status
+                </h2>
                 {runPhase === 'loading' && (
-                  <span className="text-xs font-medium text-[#0891B2]">{statusMessage}</span>
+                  <span className="text-[13px] font-medium text-[#0891B2]">{statusMessage}</span>
                 )}
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {Object.values(sourceProgress).map((item) => (
-                  <div
-                    key={item.sourceId}
-                    className="rounded-xl border border-[#073B60]/10 bg-[#F5F8FC] p-4 transition-all"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[#073B60]">{item.sourceName}</span>
-                      <StatusBadge status={item.status} />
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed text-[#102F46]">{item.message}</p>
-                    <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[11px] text-[#4B677D]">
-                      {item.targetUrl && (
-                        <a
-                          href={item.targetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono font-medium text-[#0891B2] hover:underline"
+                {Object.values(sourceProgress).map((item) => {
+                  const statusMeta = getFriendlyStatus(item.status);
+                  const isRetryingThis = retryingIds.includes(item.sourceId);
+                  return (
+                    <div
+                      key={item.sourceId}
+                      className="min-w-0 rounded-xl border border-slate-200 bg-[#F5F8FC] p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[14px] font-semibold text-[#073B60]">
+                          {item.sourceName}
+                        </span>
+                        <span
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${statusMeta.badgeClass}`}
                         >
-                          <span className="max-w-[200px] truncate">{item.targetUrl}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" />
-                        </a>
-                      )}
-                      {item.streamingUrl && (
-                        <a
-                          href={item.streamingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-[#073B60] hover:text-[#0891B2] hover:underline"
-                        >
-                          <span>Watch live browser</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
+                          {statusMeta.spinning && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>{statusMeta.label}</span>
+                        </span>
+                      </div>
+
+                      <p className="mt-2 break-words text-[13px] leading-relaxed text-[#102F46]">
+                        {item.message}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-3 min-w-0">
+                          {item.targetUrl && (
+                            <a
+                              href={item.targetUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex max-w-full items-center gap-1 text-[12px] font-medium text-[#0891B2] hover:underline"
+                            >
+                              <span className="truncate max-w-[210px]">{item.targetUrl}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          )}
+                          {item.streamingUrl && (
+                            <a
+                              href={item.streamingUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#073B60] hover:text-[#0891B2] hover:underline"
+                            >
+                              <span>Watch browser</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          )}
+                        </div>
+
+                        {item.status === 'failed' && runPhase !== 'loading' && (
+                          <button
+                            type="button"
+                            disabled={isRetryingThis}
+                            onClick={() => handleRetrySources([item.sourceId])}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[12px] font-medium text-red-700 transition-colors hover:bg-red-50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
 
-          {/* Page 3: Structured Research Results */}
+          {/* Structured Research Results */}
           {activeRunData?.report && (
-            <div id="results-anchor" className="pt-2">
+            <div id="results-anchor" className="min-w-0 pt-2">
               <ResearchResults
                 runData={activeRunData}
                 user={user}
